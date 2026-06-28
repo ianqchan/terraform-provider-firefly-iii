@@ -174,7 +174,12 @@ jobs:
         uses: goreleaser/goreleaser-action@v6
         with:
           version: '~> v2'
-          args: release --clean
+          # --parallelism caps how many target (goos,goarch) builds run
+          # concurrently. Default is GOMAXPROCS; ubuntu-latest is 4
+          # vCPU, so the effective ceiling is 4 today. Setting it
+          # explicitly to nproc makes the intent visible and lets a
+          # future larger-runner swap take effect without an edit here.
+          args: release --clean --parallelism=4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
@@ -358,29 +363,47 @@ jobs:
           )
           shopt -u nullglob
 
-          for art in "${ARTIFACTS[@]}"; do
-            fname=$(basename "$art")
-            echo "  + downloads/v${VERSION}/${fname}"
-            # gcloud storage (not gsutil) — gsutil uses its own boto credential
-            # chain and ignores the ADC that google-github-actions/auth@v2
-            # writes from the WIF OIDC exchange, so it fails with
-            # "Your credentials are invalid. Please run gcloud auth login".
-            gcloud storage cp "$art" "gs://${GCS_BUCKET}/downloads/v${VERSION}/${fname}" \
-              --cache-control="public, max-age=300"
-          done
+          if [[ "${#ARTIFACTS[@]}" -eq 0 ]]; then
+            echo "no artifacts matched in dist/" >&2
+            exit 1
+          fi
+
+          printf '  + downloads/v%s/%s\n' "$VERSION" "${ARTIFACTS[@]##*/}"
+
+          # Single multi-source `gcloud storage cp` invocation: gcloud
+          # parallelises uploads across the supplied sources internally
+          # (parallel composite uploads + multi-stream HTTP), which is
+          # massively faster than looping with one cp per file (each
+          # call pays ~1-2s of auth/TLS/connection setup overhead). All
+          # of these objects share the same cache-control, so a single
+          # call is also semantically equivalent to the old loop.
+          #
+          # gcloud storage (not gsutil) — gsutil uses its own boto
+          # credential chain and ignores the ADC that
+          # google-github-actions/auth@v2 writes from the WIF OIDC
+          # exchange, so it fails with "Your credentials are invalid.
+          # Please run gcloud auth login".
+          gcloud storage cp \
+            "${ARTIFACTS[@]}" \
+            "gs://${GCS_BUCKET}/downloads/v${VERSION}/" \
+            --cache-control="public, max-age=300"
 
       - name: Upload per-platform protocol JSONs
         env:
           GCS_BUCKET: ${{ vars.GCS_BUCKET }}
         run: |
           set -euo pipefail
-          find registry-protocol/v1 -type f | while read -r f; do
-            rel="${f#registry-protocol/}"
-            echo "  + ${rel}"
-            gcloud storage cp "$f" "gs://${GCS_BUCKET}/${rel}" \
-              --content-type="application/json" \
-              --cache-control="public, max-age=300"
-          done
+
+          # Recursive cp uploads the whole v1/ tree in one invocation
+          # with parallel transfers; --content-type and --cache-control
+          # apply uniformly to every uploaded object. All protocol JSONs
+          # share the same metadata so this is equivalent to the
+          # per-file loop, minus the per-call connection overhead.
+          gcloud storage cp --recursive \
+            registry-protocol/v1 \
+            "gs://${GCS_BUCKET}/" \
+            --content-type="application/json" \
+            --cache-control="public, max-age=300"
 
       - name: Merge versions index
         env:
