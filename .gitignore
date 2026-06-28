@@ -1,0 +1,34 @@
+# Build artifacts
+terraform-provider-fireflyiii
+*.exe
+dist/
+
+# Go
+*.test
+*.out
+coverage.html
+vendor/
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Secrets — never commit
+.env
+.env.*
+*.token
+secrets/

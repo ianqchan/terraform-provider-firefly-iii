@@ -1,0 +1,1034 @@
+================ AccountStore ================
+type: object
+required:
+  - name
+  - type
+properties:
+  name:
+    type: string
+    format: string
+    example: "My checking account"
+  type:
+    $ref: '#/components/schemas/ShortAccountTypeProperty'
+  iban:
+    type: string
+    format: iban
+    example: "GB98MIDL07009312345678"
+    nullable: true
+  bic:
+    type: string
+    format: string
+    example: "BOFAUS3N"
+    nullable: true
+  account_number:
+    type: string
+    format: string
+    nullable: true
+    example: "7009312345678"
+  opening_balance:
+    type: string
+    format: amount
+    example: "-1012.12"
+    description: Represents the opening balance, the initial amount this account holds.
+  opening_balance_date:
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    nullable: true
+    description: Represents the date of the opening balance.
+  virtual_balance:
+    type: string
+    format: amount
+    example: "123.45"
+  currency_id:
+    type: string
+    format: string
+    example: "12"
+    description: "Use either currency_id or currency_code. Defaults to the user's financial administration's currency."
+  currency_code:
+    type: string
+    format: string
+    example: "EUR"
+    description: "Use either currency_id or currency_code. Defaults to the user's financial administration's currency."
+  active:
+    type: boolean
+    example: false
+    default: true
+    description: "If omitted, defaults to true."
+  order:
+    type: integer
+    format: int32
+    example: 1
+    description: "Order of the account"
+  include_net_worth:
+    type: boolean
+    example: true
+    default: true
+    description: "If omitted, defaults to true."
+  account_role:
+    $ref: '#/components/schemas/AccountRoleProperty'
+  credit_card_type:
+    $ref: '#/components/schemas/CreditCardTypeProperty'
+  monthly_payment_date:
+    nullable: true
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    description: "Mandatory when the account_role is ccAsset. Moment at which CC payment installments are asked for by the bank."
+  liability_type:
+    $ref: '#/components/schemas/LiabilityTypeProperty'
+  liability_direction:
+    $ref: '#/components/schemas/LiabilityDirectionProperty'
+  interest:
+    type: string
+    format: string
+    example: "5.3"
+    default: "0"
+    description: "Mandatory when type is liability. Interest percentage."
+    nullable: true
+  interest_period:
+    $ref: '#/components/schemas/InterestPeriodProperty'
+  notes:
+    type: string
+    format: string
+    nullable: true
+    example: "Some example notes"
+  latitude:
+    type: number
+    format: double
+    example: 51.983333
+    nullable: true
+    description: Latitude of the accounts's location, if applicable. Can be used to draw a map.
+  longitude:
+    type: number
+    format: double
+    example: 5.916667
+    nullable: true
+    description: Latitude of the accounts's location, if applicable. Can be used to draw a map.
+  zoom_level:
+    type: integer
+    format: int32
+    example: 6
+    nullable: true
+    description: "Zoom level for the map, if drawn. This to set the box right. Unfortunately this is a proprietary value because each map provider has different zoom levels."
+================ AccountUpdate ================
+type: object
+required:
+  - name
+  - type
+properties:
+  name:
+    type: string
+    format: string
+    example: "My checking account"
+  iban:
+    type: string
+    format: iban
+    example: "GB98MIDL07009312345678"
+    nullable: true
+  bic:
+    type: string
+    format: string
+    example: "BOFAUS3N"
+    nullable: true
+  account_number:
+    type: string
+    format: string
+    nullable: true
+    example: "7009312345678"
+  opening_balance:
+    type: string
+    format: amount
+    example: "-1012.12"
+  opening_balance_date:
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    nullable: true
+  virtual_balance:
+    type: string
+    format: amount
+    example: "123.45"
+  currency_id:
+    type: string
+    format: string
+    example: "12"
+    description: "Use either currency_id or currency_code. Defaults to the user's financial administration's currency."
+  currency_code:
+    type: string
+    format: string
+    example: "EUR"
+    description: "Use either currency_id or currency_code. Defaults to the user's financial administration's currency."
+  active:
+    type: boolean
+    example: false
+    default: true
+    description: "If omitted, defaults to true."
+  order:
+    type: integer
+    format: int32
+    example: 1
+    description: "Order of the account"
+  include_net_worth:
+    type: boolean
+    example: true
+    default: true
+    description: "If omitted, defaults to true."
+  account_role:
+    $ref: '#/components/schemas/AccountRoleProperty'
+  credit_card_type:
+    $ref: '#/components/schemas/CreditCardTypeProperty'
+  monthly_payment_date:
+    nullable: true
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    description: "Mandatory when the account_role is ccAsset. Moment at which CC payment installments are asked for by the bank."
+  liability_type:
+    $ref: '#/components/schemas/LiabilityTypeProperty'
+  interest:
+    type: string
+    format: string
+    example: "5.3"
+    description: "Mandatory when type is liability. Interest percentage."
+    nullable: true
+  interest_period:
+    $ref: '#/components/schemas/InterestPeriodProperty'
+  notes:
+    type: string
+    format: string
+    nullable: true
+    example: "Some example notes"
+  latitude:
+    type: number
+    format: double
+    example: 51.983333
+    nullable: true
+    description: Latitude of the account's location, if applicable. Can be used to draw a map. If omitted, the existing location will be kept. If submitted as NULL, the current location will be removed.
+  longitude:
+    type: number
+    format: double
+    example: 5.916667
+    nullable: true
+    description: Latitude of the account's location, if applicable. Can be used to draw a map. If omitted, the existing location will be kept. If submitted as NULL, the current location will be removed.
+  zoom_level:
+    type: integer
+    format: int32
+    example: 6
+    nullable: true
+    description: Zoom level for the map, if drawn. This to set the box right. Unfortunately this is a proprietary value because each map provider has different zoom levels. If omitted, the existing location will be kept. If submitted as NULL, the current location will be removed.
+================ AccountProperties ================
+type: object
+required:
+  - name
+  - type
+properties:
+  created_at:
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    readOnly: true
+  updated_at:
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    readOnly: true
+  active:
+    type: boolean
+    example: false
+    default: true
+  order:
+    type: integer
+    format: int32
+    example: 1
+    nullable: true
+    description: "Order of the account. Is NULL if account is not asset or liability."
+  name:
+    type: string
+    format: string
+    example: "My checking account"
+  type:
+    $ref: '#/components/schemas/ShortAccountTypeProperty'
+  account_role:
+    $ref: '#/components/schemas/AccountRoleProperty'
+  object_group_id:
+    type: string
+    format: string
+    example: "5"
+    nullable: true
+    description: The group ID of the group this object is part of. NULL if no group.
+  object_group_order:
+    type: integer
+    format: int32
+    example: 5
+    readOnly: true
+    nullable: true
+    description: The order of the group. At least 1, for the highest sorting.
+  object_group_title:
+    type: string
+    format: string
+    example: "Example Group"
+    nullable: true
+    description: The name of the group. NULL if no group.
+  object_has_currency_setting:
+    type: boolean
+    example: true
+    readOnly: true
+    description: "Indicates whether the account has a currency setting. If false, the account uses the administration's primary currency. Asset accounts and liability accounts always have a currency setting, while expense and revenue accounts do not."
+  currency_id:
+    type: string
+    format: string
+    example: "5"
+    description: "The currency ID of the currency associated with this object."
+  currency_name:
+    type: string
+    format: string
+    example: Euro
+    description: "The currency name of the currency associated with this object."
+  currency_code:
+    type: string
+    format: string
+    example: EUR
+    description: "The currency code of the currency associated with this object."
+  currency_symbol:
+    type: string
+    format: string
+    example: "$"
+    readOnly: true
+  currency_decimal_places:
+    type: integer
+    format: int32
+    example: 2
+    readOnly: true
+  primary_currency_id:
+    type: string
+    format: string
+    example: "5"
+    description: "The currency ID of the administration's primary currency."
+    readOnly: true
+  primary_currency_name:
+    type: string
+    format: string
+    example: Euro
+    readOnly: true
+    description: "The currency name of the administration's primary currency."
+  primary_currency_code:
+    type: string
+    format: string
+    example: EUR
+    readOnly: true
+    description: "The currency code of the administration's primary currency."
+  primary_currency_symbol:
+    type: string
+    format: string
+    example: "$"
+    readOnly: true
+    description: "The currency symbol of the administration's primary currency."
+  primary_currency_decimal_places:
+    type: integer
+    format: int32
+    example: 2
+    readOnly: true
+    description: "The currency decimal places of the administration's primary currency."
+  current_balance:
+    type: string
+    format: amount
+    example: "123.45"
+    readOnly: true
+    description: "The current balance of the account in the account's currency. If the account has no currency, this is the balance in the administration's primary currency. Either way, the `currency_*` fields reflect the currency used."
+  pc_current_balance:
+    type: string
+    format: amount
+    example: "123.45"
+    readOnly: true
+    nullable: true
+    description: "The current balance of the account in the administration's primary currency. The `primary_currency_*` fields reflect the currency used. This field is NULL if the user does have 'convert to primary' set to true in their settings."
+  balance_difference:
+    type: string
+    format: amount
+    example: "123.45"
+    readOnly: true
+    description: "If you submit a start AND end date, this will be the difference between those two moments."
+  pc_balance_difference:
+    type: string
+    format: amount
+    example: "123.45"
+    readOnly: true
+    nullable: true
+    description: "If you submit a start AND end date, this will be the difference in the currency of the account or the administration's primary currency between those two moments."
+  opening_balance:
+    type: string
+    format: amount
+    example: "-1012.12"
+    description: "Represents the opening balance, the initial amount this account holds in the currency of the account or the administration's primary currency if the account has no currency. Either way, the `currency_*` fields reflect the currency used."
+  pc_opening_balance:
+    type: string
+    format: amount
+    example: "-1012.12"
+    description: "The opening balance of the account in the administration's primary currency (pc). The `primary_currency_*` fields reflect the currency used. This field is NULL if the user does have 'convert to primary' set to true in their settings."
+  virtual_balance:
+    type: string
+    format: amount
+    example: "123.45"
+    description: "The virtual balance of the account in the account's currency or the administration's primary currency if the account has no currency."
+  pc_virtual_balance:
+    type: string
+    format: amount
+    example: "123.45"
+    description: "The virtual balance of the account in the administration's primary currency (pc). The `primary_currency_*` fields reflect the currency used. This field is NULL if the user does have 'convert to primary' set to true in their settings."
+  debt_amount:
+    type: string
+    format: amount
+    nullable: true
+    example: "1012.12"
+    description: "In liability accounts (loans, debts and mortgages), this is the amount of debt in the account's currency (see the `currency_*` fields). In asset accounts, this is NULL."
+  pc_debt_amount:
+    type: string
+    format: amount
+    nullable: true
+    example: "1012.12"
+    description: "In liability accounts (loans, debts and mortgages), this is the amount of debt in the administration's primary currency (see the `currency_*` fields. In asset accounts, this is NULL."
+  current_balance_date:
+    type: string
+    format: date-time
+    example: "2026-04-30T23:59:59+00:00"
+    readOnly: true
+    description: "The timestamp for this date is always 23:59:59, to indicate it's the balance at the very END of that particular day."
+  notes:
+    type: string
+    format: string
+    nullable: true
+    example: "Some example notes"
+  monthly_payment_date:
+    nullable: true
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    description: "Mandatory when the account_role is ccAsset. Moment at which CC payment installments are asked for by the bank."
+  credit_card_type:
+    $ref: '#/components/schemas/CreditCardTypeProperty'
+  account_number:
+    type: string
+    format: string
+    nullable: true
+    example: "7009312345678"
+  iban:
+    type: string
+    format: iban
+    example: "GB98MIDL07009312345678"
+    nullable: true
+  bic:
+    type: string
+    format: string
+    example: "BOFAUS3N"
+    nullable: true
+  opening_balance_date:
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    nullable: true
+    description: Represents the date of the opening balance.
+  liability_type:
+    $ref: '#/components/schemas/LiabilityTypeProperty'
+  liability_direction:
+    $ref: '#/components/schemas/LiabilityDirectionProperty'
+  interest:
+    type: string
+    format: string
+    example: "5.3"
+    description: "Mandatory when type is liability. Interest percentage."
+    nullable: true
+  interest_period:
+    $ref: '#/components/schemas/InterestPeriodProperty'
+  include_net_worth:
+    type: boolean
+    example: true
+    default: true
+  longitude:
+    type: number
+    format: double
+    example: 5.916667
+    nullable: true
+    description: Latitude of the accounts's location, if applicable. Can be used to draw a map.
+  latitude:
+    type: number
+    format: double
+    example: 51.983333
+    nullable: true
+    description: Latitude of the accounts's location, if applicable. Can be used to draw a map.
+  zoom_level:
+    type: integer
+    format: int32
+    example: 6
+    nullable: true
+    description: "Zoom level for the map, if drawn. This to set the box right. Unfortunately this is a proprietary value because each map provider has different zoom levels."
+  last_activity:
+    nullable: true
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    description: "Last activity of the account."
+================ CategoryStore ================
+type: object
+required:
+  - name
+properties:
+  name:
+    type: string
+    format: string
+    example: "Lunch"
+  notes:
+    type: string
+    format: string
+    nullable: true
+    example: "Some example notes"
+================ CategoryUpdate ================
+type: object
+required:
+  - name
+properties:
+  name:
+    type: string
+    format: string
+    example: "Lunch"
+  notes:
+    type: string
+    format: string
+    nullable: true
+    example: "Some example notes"
+================ TagModelStore ================
+title: "A single tag (A)"
+type: object
+required:
+  - tag
+properties:
+  tag:
+    type: string
+    format: string
+    example: "expensive"
+    description: The tag
+  date:
+    type: string
+    format: date
+    example: "2026-04-01"
+    description: The date to which the tag is applicable.
+    nullable: true
+  description:
+    type: string
+    format: string
+    example: "Tag for expensive stuff"
+    nullable: true
+  latitude:
+    type: number
+    format: double
+    example: 51.983333
+    nullable: true
+    description: Latitude of the tag's location, if applicable. Can be used to draw a map.
+  longitude:
+    type: number
+    format: double
+    example: 5.916667
+    nullable: true
+    description: Latitude of the tag's location, if applicable. Can be used to draw a map.
+  zoom_level:
+    type: integer
+    format: int32
+    example: 6
+    nullable: true
+    description: "Zoom level for the map, if drawn. This to set the box right. Unfortunately this is a proprietary value because each map provider has different zoom levels."
+================ TagModelUpdate ================
+title: "A single tag (B)"
+type: object
+properties:
+  tag:
+    type: string
+    format: string
+    example: "expensive"
+    description: The tag
+  date:
+    type: string
+    format: date
+    example: "2026-04-01"
+    description: The date to which the tag is applicable.
+    nullable: true
+  description:
+    type: string
+    format: string
+    example: "Tag for expensive stuff"
+    nullable: true
+  latitude:
+    type: number
+    format: double
+    example: 51.983333
+    nullable: true
+    description: Latitude of the tag's location, if applicable. Can be used to draw a map.
+  longitude:
+    type: number
+    format: double
+    example: 5.916667
+    nullable: true
+    description: Latitude of the tag's location, if applicable. Can be used to draw a map.
+  zoom_level:
+    type: integer
+    format: int32
+    example: 6
+    nullable: true
+    description: "Zoom level for the map, if drawn. This to set the box right. Unfortunately this is a proprietary value because each map provider has different zoom levels."
+================ BudgetStore ================
+type: object
+required:
+  - name
+properties:
+  name:
+    type: string
+    format: string
+    example: "Bills"
+  active:
+    type: boolean
+    example: false
+  order:
+    type: integer
+    format: int32
+    example: 5
+    readOnly: true
+  notes:
+    type: string
+    format: string
+    example: "Some notes"
+    nullable: true
+  fire_webhooks:
+    type: boolean
+    example: true
+    default: true
+    description: "Whether or not to fire the webhooks that are related to this event."
+  auto_budget_type:
+    $ref: '#/components/schemas/AutoBudgetType'
+  auto_budget_currency_id:
+    type: string
+    format: string
+    example: "12"
+    nullable: true
+    description: "Use either currency_id or currency_code. Defaults to the user's financial administration's currency."
+  auto_budget_currency_code:
+    type: string
+    format: string
+    example: "EUR"
+    nullable: true
+    description: "Use either currency_id or currency_code. Defaults to the user's financial administration's currency."
+  auto_budget_amount:
+    type: string
+    format: amount
+    example: "-1012.12"
+    nullable: true
+  auto_budget_period:
+    $ref: '#/components/schemas/AutoBudgetPeriod'
+================ BudgetUpdate ================
+type: object
+required:
+  - name
+properties:
+  name:
+    type: string
+    format: string
+    example: "Bills"
+  active:
+    type: boolean
+    example: false
+  order:
+    type: integer
+    format: int32
+    example: 5
+  notes:
+    type: string
+    format: string
+    example: "Some notes"
+    nullable: true
+  fire_webhooks:
+    type: boolean
+    example: true
+    default: true
+    description: "Whether or not to fire the webhooks that are related to this event."
+  auto_budget_type:
+    $ref: '#/components/schemas/AutoBudgetType'
+  auto_budget_currency_id:
+    type: string
+    format: string
+    example: "12"
+    nullable: true
+    description: "Use either currency_id or currency_code. Defaults to the user's financial administration's currency."
+  auto_budget_currency_code:
+    type: string
+    format: string
+    example: "EUR"
+    nullable: true
+    description: "Use either currency_id or currency_code. Defaults to the user's financial administration's currency."
+  auto_budget_amount:
+    type: string
+    format: amount
+    example: "-1012.12"
+    nullable: true
+  auto_budget_period:
+    $ref: '#/components/schemas/AutoBudgetPeriod'
+================ BudgetLimitStore ================
+type: object
+required:
+  - amount
+  - start
+  - end
+  - budget_id
+properties:
+  currency_id:
+    type: string
+    format: string
+    example: "5"
+    description: Use either currency_id or currency_code. Defaults to the user's primary currency.
+  currency_code:
+    type: string
+    format: string
+    example: EUR
+    description: Use either currency_id or currency_code. Defaults to the user's primary currency.
+  budget_id:
+    type: string
+    format: string
+    example: "23"
+    description: The budget ID of the associated budget.
+    readOnly: true
+  start:
+    type: string
+    format: date
+    example: "2026-04-01"
+    description: Start date of the budget limit.
+  period:
+    type: string
+    format: string
+    example: "monthly"
+    nullable: true
+    readOnly: true
+    description: Period of the budget limit. Only used when auto-generated by auto-budget.
+  end:
+    type: string
+    format: date
+    example: "2026-04-30"
+    description: End date of the budget limit.
+  amount:
+    type: string
+    format: amount
+    example: "123.45"
+  notes:
+    type: string
+    format: string
+    example: "Some example notes"
+    nullable: true
+    description: Some notes for this specific budget limit.
+  fire_webhooks:
+    type: boolean
+    example: true
+    default: true
+    description: "Whether or not to fire the webhooks that are related to this event."
+================ BudgetLimitUpdate ================
+type: object
+properties:
+  created_at:
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    readOnly: true
+  updated_at:
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    readOnly: true
+  start:
+    type: string
+    format: date-time
+    example: "2026-04-01T00:00:00+00:00"
+    description: Start date of the budget limit.
+  end:
+    type: string
+    format: date-time
+    example: "2026-04-30T23:59:59+00:00"
+    description: End date of the budget limit.
+  budget_id:
+    type: string
+    format: string
+    example: "23"
+    description: The budget ID of the associated budget.
+    readOnly: true
+  object_has_currency_setting:
+    type: boolean
+    example: true
+    readOnly: true
+    description: "Indicates whether the object has a currency setting. If false, the object uses the administration's primary currency."
+  currency_id:
+    type: string
+    format: string
+    example: "5"
+    description: "The currency ID of the currency associated with this object."
+  currency_name:
+    type: string
+    format: string
+    example: Euro
+    description: "The currency name of the currency associated with this object."
+  currency_code:
+    type: string
+    format: string
+    example: EUR
+    description: "The currency code of the currency associated with this object."
+  currency_symbol:
+    type: string
+    format: string
+    example: "$"
+    readOnly: true
+  currency_decimal_places:
+    type: integer
+    format: int32
+    example: 2
+    readOnly: true
+  primary_currency_id:
+    type: string
+    format: string
+    example: "5"
+    description: "The currency ID of the administration's primary currency."
+    readOnly: true
+  primary_currency_name:
+    type: string
+    format: string
+    example: Euro
+    readOnly: true
+    description: "The currency name of the administration's primary currency."
+  primary_currency_code:
+    type: string
+    format: string
+    example: EUR
+    readOnly: true
+    description: "The currency code of the administration's primary currency."
+  primary_currency_symbol:
+    type: string
+    format: string
+    example: "$"
+    readOnly: true
+    description: "The currency symbol of the administration's primary currency."
+  primary_currency_decimal_places:
+    type: integer
+    format: int32
+    example: 2
+    readOnly: true
+    description: "The currency decimal places of the administration's primary currency."
+  period:
+    type: string
+    format: string
+    example: "monthly"
+    nullable: true
+    readOnly: true
+    description: Period of the budget limit. Only used when auto-generated by auto-budget.
+  amount:
+    type: string
+    format: amount
+    example: "123.45"
+  pc_amount:
+    type: string
+    format: amount
+    example: "123.45"
+    nullable: true
+    readOnly: true
+    description: "The amount of this budget limit in the user's primary currency, if the original amount is in a different currency."
+  spent:
+    type: string
+    format: amount
+    example: "-1012.12"
+    nullable: true
+    readOnly: true
+    description: "Will be in the primary currency if this is turned on by the user."
+  notes:
+    type: string
+    format: string
+    example: "Some example notes"
+    nullable: true
+    description: Some notes for this specific budget limit.
+  fire_webhooks:
+    type: boolean
+    example: true
+    default: true
+    description: "Whether or not to fire the webhooks that are related to this event."
+================ RuleStore ================
+type: object
+required:
+  - title
+  - rule_group_id
+  - trigger
+  - triggers
+  - actions
+properties:
+  title:
+    type: string
+    format: string
+    example: "First rule title."
+  description:
+    type: string
+    format: string
+    example: "First rule description"
+  rule_group_id:
+    type: string
+    format: string
+    example: "81"
+    description: "ID of the rule group under which the rule must be stored. Either this field or rule_group_title is mandatory."
+  rule_group_title:
+    type: string
+    format: string
+    example: "New rule group"
+    description: "Title of the rule group under which the rule must be stored. Either this field or rule_group_id is mandatory."
+  order:
+    type: integer
+    format: int32
+    example: 5
+  trigger:
+    $ref: '#/components/schemas/RuleTriggerType'
+  active:
+    type: boolean
+    example: true
+    default: true
+    description: Whether or not the rule is even active. Default is true.
+  strict:
+    type: boolean
+    example: true
+    default: true
+    description: If the rule is set to be strict, ALL triggers must hit in order for the rule to fire. Otherwise, just one is enough. Default value is true.
+  stop_processing:
+    type: boolean
+    example: false
+    description: If this value is true and the rule is triggered, other rules  after this one in the group will be skipped. Default value is false.
+  triggers:
+    type: array
+    items:
+      $ref: '#/components/schemas/RuleTriggerStore'
+  actions:
+    type: array
+    items:
+      $ref: '#/components/schemas/RuleActionStore'
+================ RuleUpdate ================
+type: object
+properties:
+  title:
+    type: string
+    format: string
+    example: "First rule title."
+  description:
+    type: string
+    format: string
+    example: "First rule description"
+  rule_group_id:
+    type: string
+    format: string
+    example: "81"
+    description: "ID of the rule group under which the rule must be stored. Either this field or rule_group_title is mandatory."
+  order:
+    type: integer
+    format: int32
+    example: 5
+  trigger:
+    $ref: '#/components/schemas/RuleTriggerType'
+  active:
+    type: boolean
+    example: true
+    default: true
+    description: Whether or not the rule is even active. Default is true.
+  strict:
+    type: boolean
+    example: true
+    description: If the rule is set to be strict, ALL triggers must hit in order for the rule to fire. Otherwise, just one is enough. Default value is true.
+  stop_processing:
+    type: boolean
+    example: false
+    default: false
+    description: If this value is true and the rule is triggered, other rules  after this one in the group will be skipped. Default value is false.
+  triggers:
+    type: array
+    items:
+      $ref: '#/components/schemas/RuleTriggerUpdate'
+  actions:
+    type: array
+    items:
+      $ref: '#/components/schemas/RuleActionUpdate'
+================ RuleTriggerStore ================
+type: object
+required:
+  - type
+  - value
+properties:
+  type:
+    $ref: '#/components/schemas/RuleTriggerKeyword'
+  value:
+    type: string
+    format: string
+    example: "tag1"
+    description: "The accompanying value the trigger responds to. This value is often mandatory, but this depends on the trigger."
+  order:
+    type: integer
+    format: int32
+    example: 5
+    description: "Order of the trigger"
+  active:
+    type: boolean
+    example: true
+    default: true
+    description: If the trigger is active. Defaults to true.
+  prohibited:
+    type: boolean
+    example: false
+    default: false
+    description: If 'prohibited' is true, this rule trigger will be negated. 'Description is' will become 'Description is NOT' etc.
+  stop_processing:
+    type: boolean
+    example: false
+    default: false
+    description: When true, other triggers will not be checked if this trigger was triggered. Defaults to false.
+================ RuleActionStore ================
+type: object
+required:
+  - type
+  - value
+properties:
+  type:
+    $ref: '#/components/schemas/RuleActionKeyword'
+  value:
+    type: string
+    format: string
+    example: "Daily groceries"
+    nullable: true
+    description: "The accompanying value the action will set, change or update. Can be empty, but for some types this value is mandatory."
+  order:
+    type: integer
+    format: int32
+    example: 5
+    description: "Order of the action"
+  active:
+    type: boolean
+    example: true
+    default: true
+    description: If the action is active. Defaults to true.
+  stop_processing:
+    type: boolean
+    example: false
+    default: false
+    description: When true, other actions will not be fired after this action has fired. Defaults to false.
+================ RuleGroupStore ================
+type: object
+required:
+  - title
+properties:
+  title:
+    type: string
+    format: string
+    example: "Default rule group"
+  description:
+    type: string
+    format: string
+    example: "Description of this rule group"
+    nullable: true
+  order:
+    type: integer
+    format: int32
+    example: 4
+  active:
+    type: boolean
+    example: true
