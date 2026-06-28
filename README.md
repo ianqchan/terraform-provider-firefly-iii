@@ -98,21 +98,26 @@ the zip artifacts.
 ### How releases get there
 
 Pushing a semver tag (`git tag v0.1.0 && git push origin v0.1.0`)
-triggers [`.github/workflows/release.yml`](./.github/workflows/release.yml):
+triggers [`.github/workflows/release.yml`](./.github/workflows/release.yml),
+which runs three jobs in sequence:
 
-1. `goreleaser` builds the binary for every platform in
+1. **`goreleaser`** — builds the binary for every platform in
    [`.goreleaser.yaml`](./.goreleaser.yaml), packs each into a zip,
-   writes a `SHA256SUMS`, and GPG-signs it.
-2. The same workflow uploads the zips, checksums, and signature to
-   `gs://${GCS_BUCKET}/downloads/v<version>/`.
-3. [`scripts/publish-registry.sh`](./scripts/publish-registry.sh)
-   generates the per-platform `download/<os>/<arch>` JSON responses
-   plus the aggregate `versions` index, and uploads them under
-   `v1/providers/ian-cq/firefly-iii/`.
-4. The same script re-uploads `.well-known/terraform.json` (cheap,
-   idempotent — makes a fresh bucket self-bootstrapping).
-5. `goreleaser` also publishes a GitHub Release with the artifacts
-   attached as a belt-and-braces distribution.
+   writes a `SHA256SUMS`, GPG-signs it, creates the GitHub Release
+   with the artifacts attached, and uploads `dist/` as a workflow
+   artifact.
+2. **`registry`** — downloads `dist/`, generates the Terraform
+   Provider Registry Protocol JSONs (per-platform `download/<os>/<arch>`
+   responses + a `version-entry.json` for this release) from
+   `SHA256SUMS`, and uploads the resulting tree as a workflow
+   artifact. No GCP credentials are needed for this job.
+3. **`publish`** — authenticates to GCP via Workload Identity
+   Federation, downloads both artifacts, uploads the binaries to
+   `gs://${GCS_BUCKET}/downloads/v<version>/`, uploads the protocol
+   JSONs under `v1/providers/...`, reads-modifies-writes the
+   aggregate `versions` index so re-runs and version replays are
+   safe, and (re-)uploads `.well-known/terraform.json` so a fresh
+   bucket is self-bootstrapping.
 
 ### Required GitHub repo secrets / variables
 
@@ -122,30 +127,73 @@ Secrets:
 - `GPG_FINGERPRINT` — long-form fingerprint (e.g. `03D21858C2832B22`)
 - `GPG_PUBLIC_KEY` — ASCII-armored public key (`gpg --export -a`)
 
-Variables (or secrets, your choice):
+Variables:
 - `GCS_BUCKET` — `quanianitis-terraform-provider`
 - `REGISTRY_HOSTNAME` — `terraform.quanianitis.com`
 - `GCP_WORKLOAD_IDENTITY_PROVIDER` — full WIF provider resource name
 - `GCP_SERVICE_ACCOUNT` — service account email with
   `roles/storage.objectAdmin` on the bucket
 
-### One-shot GCP provisioning
+### One-time GCP provisioning
 
-[`scripts/setup-gcp-wif.sh`](./scripts/setup-gcp-wif.sh) provisions the
-bucket, Workload Identity Pool, OIDC provider (locked to this repo),
-service account, and IAM bindings in one idempotent run. Auth is
-strictly OIDC — **no JSON service-account keys are ever created**.
+Run these once locally with `gcloud auth login` first. No JSON
+service-account key is ever issued — the GitHub workflow
+authenticates via Workload Identity Federation (OIDC token exchange).
 
 ```sh
-gcloud auth login
-GCP_PROJECT_ID=<your-project> \
-GCS_BUCKET=quanianitis-terraform-provider \
-GITHUB_REPO=ian-cq/terraform-provider-firefly-iii \
-  ./scripts/setup-gcp-wif.sh
-```
+# Inputs you supply.
+export GCP_PROJECT_ID=<your project>
+export GCS_BUCKET=quanianitis-terraform-provider
+export GITHUB_REPO=ian-cq/terraform-provider-firefly-iii
+export POOL_ID=github-actions
+export PROVIDER_ID=github
+export SA_NAME=tf-registry-publisher
+export SA_EMAIL="${SA_NAME}@${GCP_PROJECT_ID}.iam.gserviceaccount.com"
 
-The script prints the `GCP_WORKLOAD_IDENTITY_PROVIDER` and
-`GCP_SERVICE_ACCOUNT` values to feed back into `gh variable set`.
+gcloud config set project "$GCP_PROJECT_ID"
+PROJECT_NUMBER=$(gcloud projects describe "$GCP_PROJECT_ID" --format='value(projectNumber)')
+
+# 1. Enable APIs.
+gcloud services enable \
+  iam.googleapis.com iamcredentials.googleapis.com \
+  sts.googleapis.com storage.googleapis.com
+
+# 2. Create the public-read bucket.
+gcloud storage buckets create "gs://${GCS_BUCKET}" \
+  --location=us --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update "gs://${GCS_BUCKET}" --no-public-access-prevention
+gcloud storage buckets add-iam-policy-binding "gs://${GCS_BUCKET}" \
+  --member=allUsers --role=roles/storage.objectViewer
+
+# 3. Service account scoped to the bucket.
+gcloud iam service-accounts create "$SA_NAME" \
+  --display-name="Terraform Provider Registry publisher"
+gcloud storage buckets add-iam-policy-binding "gs://${GCS_BUCKET}" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role=roles/storage.objectAdmin
+
+# 4. Workload Identity Pool + GitHub OIDC provider locked to this repo.
+gcloud iam workload-identity-pools create "$POOL_ID" \
+  --location=global --display-name="GitHub Actions"
+gcloud iam workload-identity-pools providers create-oidc "$PROVIDER_ID" \
+  --workload-identity-pool="$POOL_ID" --location=global \
+  --display-name="GitHub OIDC" \
+  --issuer-uri="https://token.actions.githubusercontent.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_owner=assertion.repository_owner,attribute.ref=assertion.ref" \
+  --attribute-condition="assertion.repository=='${GITHUB_REPO}'"
+
+# 5. Let the GitHub repo impersonate the SA.
+POOL_NAME=$(gcloud iam workload-identity-pools describe "$POOL_ID" \
+  --location=global --format='value(name)')
+gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
+  --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/${POOL_NAME}/attribute.repository/${GITHUB_REPO}"
+
+# 6. Feed the values into GitHub Actions.
+WIF_PROVIDER="projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL_ID}/providers/${PROVIDER_ID}"
+gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER --body "$WIF_PROVIDER" -R "$GITHUB_REPO"
+gh variable set GCP_SERVICE_ACCOUNT            --body "$SA_EMAIL"     -R "$GITHUB_REPO"
+```
 
 ## Spec version
 

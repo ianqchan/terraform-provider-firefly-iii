@@ -1,0 +1,351 @@
+# Release workflow for terraform-provider-firefly-iii.
+#
+# Trigger: pushing a semver tag (v0.1.0, v0.2.3-rc1, ...).
+#
+# Three jobs in sequence, sharing artifacts:
+#
+#   1. goreleaser    — builds the binary matrix, GPG-signs SHA256SUMS,
+#                      creates the GitHub Release, and uploads dist/ as
+#                      a workflow artifact.
+#   2. registry      — downloads dist/, generates the Terraform Provider
+#                      Registry Protocol JSON files (per-platform
+#                      download responses + a new versions entry) from
+#                      SHA256SUMS, uploads them as a workflow artifact.
+#                      No GCP credentials needed for this step.
+#   3. publish       — authenticates to GCP via Workload Identity
+#                      Federation (no JSON key), downloads both
+#                      artifacts, uploads the binaries to
+#                      gs://${GCS_BUCKET}/downloads/v<version>/, the
+#                      protocol JSONs to v1/providers/..., and
+#                      read-modify-writes the aggregate versions index
+#                      so re-runs and version replays are safe.
+#
+# Required GitHub repo secrets:
+#   GPG_PRIVATE_KEY          ASCII-armored private key, gpg --export-secret-keys -a
+#   GPG_PASSPHRASE           passphrase for the above
+#   GPG_FINGERPRINT          long-form key fingerprint (e.g. 03D21858C2832B22)
+#   GPG_PUBLIC_KEY           ASCII-armored public key, gpg --export -a
+#
+# Required GitHub repo variables:
+#   GCS_BUCKET                       quanianitis-terraform-provider
+#   REGISTRY_HOSTNAME                terraform.quanianitis.com
+#   GCP_WORKLOAD_IDENTITY_PROVIDER   projects/N/locations/global/workloadIdentityPools/POOL/providers/PROVIDER
+#   GCP_SERVICE_ACCOUNT              service account email with roles/storage.objectAdmin on the bucket
+#
+# Releases are explicit. There is no automatic tagging from commits:
+#
+#   git tag v0.1.0
+#   git push origin v0.1.0
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write    # for goreleaser to create the GitHub Release
+  id-token: write    # for GCP Workload Identity Federation
+
+env:
+  NAMESPACE: ian-cq
+  PROVIDER_TYPE: firefly-iii
+  PROJECT_NAME: terraform-provider-firefly-iii
+
+jobs:
+  # ---------------------------------------------------------------------
+  # Job 1: build the binary matrix and cut a GitHub Release.
+  # ---------------------------------------------------------------------
+  goreleaser:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # goreleaser needs full history for the changelog
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Derive version (strip leading v)
+        id: version
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Release version: $v"
+
+      - name: Import GPG key
+        id: import_gpg
+        uses: crazy-max/ghaction-import-gpg@v6
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
+
+      - name: Sanity-check fingerprint
+        run: |
+          if [[ "${{ steps.import_gpg.outputs.fingerprint }}" != "${{ secrets.GPG_FINGERPRINT }}" ]]; then
+            echo "Imported key fingerprint (${{ steps.import_gpg.outputs.fingerprint }}) does not match GPG_FINGERPRINT secret"
+            exit 1
+          fi
+
+      - name: Run goreleaser
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: '~> v2'
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------
+  # Job 2: generate the registry protocol JSONs from the SHA256SUMS file.
+  # No GCP credentials are needed here; this is a pure transformation
+  # that emits a directory tree we hand to the publish job verbatim.
+  # ---------------------------------------------------------------------
+  registry:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Stage GPG public key (ASCII-armored)
+        run: |
+          umask 077
+          mkdir -p staging
+          printf '%s\n' "${{ secrets.GPG_PUBLIC_KEY }}" > staging/gpg-public.asc
+          gpg --show-keys staging/gpg-public.asc
+
+      - name: Generate per-platform download JSONs + version entry
+        env:
+          VERSION: ${{ needs.goreleaser.outputs.version }}
+          REGISTRY_HOSTNAME: ${{ vars.REGISTRY_HOSTNAME }}
+          GPG_KEY_ID: ${{ secrets.GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+
+          SHA_FILE="dist/${PROJECT_NAME}_${VERSION}_SHA256SUMS"
+          SIG_FILE="${SHA_FILE}.sig"
+
+          for f in "$SHA_FILE" "$SIG_FILE"; do
+            if [[ ! -f "$f" ]]; then
+              echo "missing expected artifact: $f" >&2
+              ls -la dist/ >&2
+              exit 1
+            fi
+          done
+
+          ASCII_ARMOR_JSON=$(jq -Rs . < staging/gpg-public.asc)
+          BASE_URL="https://${REGISTRY_HOSTNAME}"
+          DOWNLOAD_PREFIX="${BASE_URL}/downloads/v${VERSION}"
+          SHA_BASENAME=$(basename "$SHA_FILE")
+          SIG_BASENAME=$(basename "$SIG_FILE")
+
+          OUT=registry-protocol
+          mkdir -p "$OUT"
+
+          PLATFORMS_JSON='[]'
+          while read -r sha fname; do
+            if [[ ! "$fname" =~ ^${PROJECT_NAME}_${VERSION}_([a-z0-9]+)_([a-z0-9]+)\.zip$ ]]; then
+              continue
+            fi
+            os="${BASH_REMATCH[1]}"
+            arch="${BASH_REMATCH[2]}"
+
+            dest="${OUT}/v1/providers/${NAMESPACE}/${PROVIDER_TYPE}/${VERSION}/download/${os}/${arch}"
+            mkdir -p "$(dirname "$dest")"
+
+            jq -n \
+              --arg os "$os" \
+              --arg arch "$arch" \
+              --arg filename "$fname" \
+              --arg download_url "${DOWNLOAD_PREFIX}/${fname}" \
+              --arg shasums_url "${DOWNLOAD_PREFIX}/${SHA_BASENAME}" \
+              --arg shasums_signature_url "${DOWNLOAD_PREFIX}/${SIG_BASENAME}" \
+              --arg shasum "$sha" \
+              --arg key_id "$GPG_KEY_ID" \
+              --argjson ascii_armor "$ASCII_ARMOR_JSON" \
+              '{
+                protocols: ["6.0"],
+                os: $os,
+                arch: $arch,
+                filename: $filename,
+                download_url: $download_url,
+                shasums_url: $shasums_url,
+                shasums_signature_url: $shasums_signature_url,
+                shasum: $shasum,
+                signing_keys: {
+                  gpg_public_keys: [
+                    { key_id: $key_id, ascii_armor: $ascii_armor }
+                  ]
+                }
+              }' > "$dest"
+
+            PLATFORMS_JSON=$(jq --arg os "$os" --arg arch "$arch" \
+              '. + [{os: $os, arch: $arch}]' <<<"$PLATFORMS_JSON")
+          done < "$SHA_FILE"
+
+          if [[ "$(jq 'length' <<<"$PLATFORMS_JSON")" == "0" ]]; then
+            echo "ERROR: no platform zips matched in $SHA_FILE" >&2
+            exit 1
+          fi
+
+          # Emit *this version's* entry only. The publish job merges it
+          # into the existing aggregate index after fetching it from GCS.
+          jq -n \
+            --arg version "$VERSION" \
+            --argjson platforms "$PLATFORMS_JSON" \
+            '{version: $version, protocols: ["6.0"], platforms: $platforms}' \
+            > "${OUT}/version-entry.json"
+
+          # Service discovery doc is constant; we ship it on every
+          # release so a fresh bucket is self-bootstrapping.
+          mkdir -p "${OUT}/.well-known"
+          echo '{"providers.v1":"/v1/providers/"}' > "${OUT}/.well-known/terraform.json"
+
+          echo "Generated tree:"
+          find "$OUT" -type f
+
+      - name: Upload registry-protocol artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-protocol
+          path: registry-protocol/
+          retention-days: 7
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------
+  # Job 3: push everything to GCS. Authenticates via WIF; no keys.
+  # ---------------------------------------------------------------------
+  publish:
+    needs: [goreleaser, registry]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Download registry-protocol artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: registry-protocol
+          path: registry-protocol/
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Upload release artifacts to /downloads/
+        env:
+          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+          VERSION: ${{ needs.goreleaser.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          SHA_FILE="dist/${PROJECT_NAME}_${VERSION}_SHA256SUMS"
+          SIG_FILE="${SHA_FILE}.sig"
+
+          shopt -s nullglob
+          ARTIFACTS=( \
+            "dist/${PROJECT_NAME}_${VERSION}"_*.zip \
+            "$SHA_FILE" \
+            "$SIG_FILE" \
+          )
+          shopt -u nullglob
+
+          for art in "${ARTIFACTS[@]}"; do
+            fname=$(basename "$art")
+            echo "  + downloads/v${VERSION}/${fname}"
+            gsutil -h "Cache-Control:public, max-age=300" \
+              cp "$art" "gs://${GCS_BUCKET}/downloads/v${VERSION}/${fname}"
+          done
+
+      - name: Upload per-platform protocol JSONs
+        env:
+          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+        run: |
+          set -euo pipefail
+          find registry-protocol/v1 -type f | while read -r f; do
+            rel="${f#registry-protocol/}"
+            echo "  + ${rel}"
+            gsutil -h "Content-Type:application/json" \
+              -h "Cache-Control:public, max-age=300" \
+              cp "$f" "gs://${GCS_BUCKET}/${rel}"
+          done
+
+      - name: Merge versions index
+        env:
+          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+          VERSION: ${{ needs.goreleaser.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          VERSIONS_PATH="v1/providers/${NAMESPACE}/${PROVIDER_TYPE}/versions"
+          WORK=$(mktemp -d)
+          CURRENT="${WORK}/current.json"
+          UPDATED="${WORK}/updated.json"
+
+          if gsutil -q stat "gs://${GCS_BUCKET}/${VERSIONS_PATH}"; then
+            gsutil cp "gs://${GCS_BUCKET}/${VERSIONS_PATH}" "$CURRENT"
+          else
+            echo '{"versions":[]}' > "$CURRENT"
+          fi
+
+          NEW_ENTRY=$(cat registry-protocol/version-entry.json)
+          jq --argjson new "$NEW_ENTRY" --arg version "$VERSION" '
+            .versions = (
+              (.versions // []) | map(select(.version != $version)) + [$new]
+              | sort_by(.version)
+            )
+          ' "$CURRENT" > "$UPDATED"
+
+          echo "Index now contains $(jq '.versions | length' "$UPDATED") version(s)"
+          gsutil -h "Content-Type:application/json" \
+            -h "Cache-Control:public, max-age=60" \
+            cp "$UPDATED" "gs://${GCS_BUCKET}/${VERSIONS_PATH}"
+
+      - name: Upload .well-known/terraform.json
+        env:
+          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+        run: |
+          set -euo pipefail
+          gsutil -h "Content-Type:application/json" \
+            -h "Cache-Control:public, max-age=3600" \
+            cp registry-protocol/.well-known/terraform.json \
+            "gs://${GCS_BUCKET}/.well-known/terraform.json"
+
+      - name: Summary
+        env:
+          VERSION: ${{ needs.goreleaser.outputs.version }}
+        run: |
+          {
+            echo "## Release v${VERSION} published"
+            echo
+            echo "* GitHub Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
+            echo "* Custom registry source: \`${{ vars.REGISTRY_HOSTNAME }}/${NAMESPACE}/${PROVIDER_TYPE}\`"
+            echo "* Discovery doc: https://${{ vars.REGISTRY_HOSTNAME }}/.well-known/terraform.json"
+            echo "* Versions index: https://${{ vars.REGISTRY_HOSTNAME }}/v1/providers/${NAMESPACE}/${PROVIDER_TYPE}/versions"
+          } >> "$GITHUB_STEP_SUMMARY"

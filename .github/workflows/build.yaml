@@ -1,8 +1,10 @@
-# Run on every push and PR. Keeps the build honest between releases.
-# Acceptance tests against a real Firefly instance are intentionally
-# *not* run here — they need a long-lived token that we don't want to
-# mount on every PR. Run those manually before tagging.
-name: ci
+# Build workflow: runs on every push to main and every PR.
+#
+# Keeps the tree honest between releases. Acceptance tests against a
+# real Firefly instance are intentionally *not* run here — they need a
+# long-lived token that shouldn't be mounted on every PR. Run those
+# manually before tagging.
+name: build
 
 on:
   push:
