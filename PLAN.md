@@ -35,10 +35,12 @@ Firefly III v6.6.3).
 
 ## 1. Naming & layout
 
-- **Provider type:** `fireflyiii` (rationale in `API-NOTES.md` §9).
-- **Repo / Go module:** `github.com/ian-cq/terraform-provider-fireflyiii`.
-  (Will be created on GitHub at publish time; until then, local-only.)
-- **Registry target:** eventually `registry.terraform.io/ian-cq/fireflyiii`
+- **Provider type:** `fireflyiii` (rationale in `API-NOTES.md` §9;
+  HCL resource type identifiers must match `[a-z][a-z0-9_]*` so the
+  hyphenated form `firefly-iii` would be illegal in HCL even though
+  it is legal as a registry source).
+- **Repo / Go module:** `github.com/ian-cq/terraform-provider-firefly-iii`.
+- **Registry target:** eventually `registry.terraform.io/ian-cq/firefly-iii`
   once we have docs and a tagged release. Not blocking for in-house use
   (the homelab can consume the provider via `dev_overrides`).
 - **License:** MPL-2.0 (HashiCorp convention for providers; permissive
@@ -50,7 +52,7 @@ Firefly III v6.6.3).
 ### Directory layout (target)
 
 ```
-terraform-provider-fireflyiii/
+terraform-provider-firefly-iii/
 ├── README.md
 ├── LICENSE
 ├── go.mod
@@ -139,7 +141,7 @@ Done in this session:
       `README.md`. No `go.mod` yet.
 
 ### Phase 1 — repo skeleton & client
-- [ ] `go mod init github.com/ian-cq/terraform-provider-fireflyiii`,
+- [ ] `go mod init github.com/ian-cq/terraform-provider-firefly-iii`,
       pin Go 1.26.x (matches what's installed on this machine).
 - [ ] Add `terraform-plugin-framework`, `terraform-plugin-go`,
       `terraform-plugin-log`, `terraform-plugin-testing` deps.

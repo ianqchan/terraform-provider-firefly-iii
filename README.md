@@ -1,4 +1,4 @@
-# terraform-provider-fireflyiii
+# terraform-provider-firefly-iii
 
 A Terraform provider for [Firefly III](https://www.firefly-iii.org) —
 the open-source personal finance manager. Lets you declaratively
@@ -8,6 +8,16 @@ categories, tags, budgets, rules) as code.
 **Status:** pre-alpha. See [`PLAN.md`](./PLAN.md) for the build
 plan and [`research/API-NOTES.md`](./research/API-NOTES.md) for the
 distilled API reference this provider is built against.
+
+## Naming
+
+- Repo: `terraform-provider-firefly-iii`
+- Go module: `github.com/ian-cq/terraform-provider-firefly-iii`
+- Provider type (HCL prefix): `fireflyiii` (no hyphens — HCL
+  resource type identifiers must match `[a-z][a-z0-9_]*`)
+- Resources are addressed as `fireflyiii_account`,
+  `fireflyiii_category`, etc.
+- Future registry source (not published yet): `ian-cq/firefly-iii`
 
 ## Scope
 
