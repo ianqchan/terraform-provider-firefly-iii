@@ -129,6 +129,24 @@ Variables (or secrets, your choice):
 - `GCP_SERVICE_ACCOUNT` — service account email with
   `roles/storage.objectAdmin` on the bucket
 
+### One-shot GCP provisioning
+
+[`scripts/setup-gcp-wif.sh`](./scripts/setup-gcp-wif.sh) provisions the
+bucket, Workload Identity Pool, OIDC provider (locked to this repo),
+service account, and IAM bindings in one idempotent run. Auth is
+strictly OIDC — **no JSON service-account keys are ever created**.
+
+```sh
+gcloud auth login
+GCP_PROJECT_ID=<your-project> \
+GCS_BUCKET=quanianitis-terraform-provider \
+GITHUB_REPO=ian-cq/terraform-provider-firefly-iii \
+  ./scripts/setup-gcp-wif.sh
+```
+
+The script prints the `GCP_WORKLOAD_IDENTITY_PROVIDER` and
+`GCP_SERVICE_ACCOUNT` values to feed back into `gh variable set`.
+
 ## Spec version
 
 Built against the Firefly III OpenAPI spec `vv6.6.2`, which matches
