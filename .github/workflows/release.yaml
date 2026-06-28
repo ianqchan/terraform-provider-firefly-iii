@@ -2,8 +2,12 @@
 #
 # Trigger: pushing a semver tag (v0.1.0, v0.2.3-rc1, ...).
 #
-# Three jobs in sequence, sharing artifacts:
+# Four jobs in sequence:
 #
+#   0. build         — reuses .github/workflows/build.yaml via
+#                      workflow_call: go build / vet / test -race.
+#                      Gates the rest of the pipeline so a tag that
+#                      doesn't build can't burn a broken release.
 #   1. goreleaser    — builds the binary matrix, GPG-signs SHA256SUMS,
 #                      creates the GitHub Release, and uploads dist/ as
 #                      a workflow artifact.
@@ -54,9 +58,17 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------
+  # Job 0: gate the release on the same build/vet/test that runs on
+  # every PR. Reuses build.yaml verbatim via workflow_call.
+  # ---------------------------------------------------------------------
+  build:
+    uses: ./.github/workflows/build.yaml
+
+  # ---------------------------------------------------------------------
   # Job 1: build the binary matrix and cut a GitHub Release.
   # ---------------------------------------------------------------------
   goreleaser:
+    needs: build
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}

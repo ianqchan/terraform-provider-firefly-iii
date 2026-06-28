@@ -1,9 +1,9 @@
-# Build workflow: runs on every push to main and every PR.
+# Build workflow: runs on every push to main, every PR, and as a
+# reusable workflow called by release.yaml before tagging a release.
 #
-# Keeps the tree honest between releases. Acceptance tests against a
-# real Firefly instance are intentionally *not* run here — they need a
-# long-lived token that shouldn't be mounted on every PR. Run those
-# manually before tagging.
+# Acceptance tests against a real Firefly instance are intentionally
+# *not* run here — they need a long-lived token that shouldn't be
+# mounted on every PR. Run those manually before tagging.
 name: build
 
 on:
@@ -11,6 +11,7 @@ on:
     branches:
       - main
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -24,6 +25,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go build ./...
-      - run: go vet ./...
-      - run: go test ./...
+      - name: go build
+        run: go build ./...
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -race -count=1 ./...
