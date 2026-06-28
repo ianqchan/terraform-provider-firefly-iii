@@ -23,7 +23,11 @@ func main() {
 	flag.Parse()
 
 	err := providerserver.Serve(context.Background(), provider.New(version), providerserver.ServeOpts{
-		Address: "registry.terraform.io/ian-cq/firefly-iii",
+		// Self-hosted registry served from
+		// https://terraform.quanianitis.com (origin: gs://quanianitis-
+		// terraform-provider). The address embedded here must match
+		// what users put in `required_providers.<name>.source`.
+		Address: "terraform.quanianitis.com/ian-cq/firefly-iii",
 		Debug:   debug,
 	})
 	if err != nil {

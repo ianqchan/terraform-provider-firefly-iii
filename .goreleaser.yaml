@@ -1,0 +1,108 @@
+# Goreleaser v2 config for terraform-provider-firefly-iii.
+#
+# The provider is *also* shipped via a self-hosted Terraform Provider
+# Registry served from gs://quanianitis-terraform-provider (proxied as
+# https://terraform.quanianitis.com). HashiCorp's official Terraform
+# Provider goreleaser recipe is the source for the matrix and archive
+# naming; the upload to GCS happens in .github/workflows/release.yml
+# *after* goreleaser produces the artifacts in dist/.
+#
+# Local snapshot build:
+#   goreleaser release --snapshot --clean --skip=sign,publish
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: terraform-provider-firefly-iii
+    binary: '{{ .ProjectName }}_v{{ .Version }}'
+    main: ./
+    env:
+      - CGO_ENABLED=0
+    mod_timestamp: '{{ .CommitTimestamp }}'
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }}
+    goos:
+      - linux
+      - darwin
+      - windows
+      - freebsd
+    goarch:
+      - amd64
+      - arm64
+      - arm
+      - '386'
+    goarm:
+      - '7'
+    ignore:
+      - goos: darwin
+        goarch: '386'
+      - goos: darwin
+        goarch: arm
+      - goos: freebsd
+        goarch: arm64
+      - goos: windows
+        goarch: arm
+      - goos: windows
+        goarch: arm64
+
+archives:
+  - id: terraform-provider-firefly-iii
+    formats: [zip]
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files:
+      # The registry-manifest tells terraform which protocol versions
+      # the binary speaks. It MUST be inside the archive (the
+      # registry's per-platform "download" JSON references the protocol
+      # list but Terraform also reads the manifest from the unpacked
+      # plugin directory).
+      - terraform-registry-manifest.json
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: '{{ .ProjectName }}_{{ .Version }}_SHA256SUMS'
+  algorithm: sha256
+
+# GPG-sign the SHA256SUMS file. The signing key is mounted into the CI
+# runner at build time; see .github/workflows/release.yml for how the
+# secret is passed. Skipped on snapshot builds because there's no key
+# available locally.
+signs:
+  - id: shasums
+    artifacts: checksum
+    cmd: gpg
+    args:
+      - --batch
+      - --local-user
+      - '{{ .Env.GPG_FINGERPRINT }}'
+      - --output
+      - '${signature}'
+      - --detach-sign
+      - '${artifact}'
+
+release:
+  # Still cut a GitHub Release so users who don't trust the custom
+  # registry can `wget` the binary directly. The Cloudflare-fronted
+  # bucket is an *additional* distribution, not a replacement.
+  draft: false
+  prerelease: auto
+  mode: append
+
+snapshot:
+  version_template: '{{ .Tag }}-snapshot-{{ .ShortCommit }}'
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^chore:'
+      - Merge pull request
+      - Merge branch

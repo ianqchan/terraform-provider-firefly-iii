@@ -2,7 +2,7 @@ terraform {
   required_version = ">= 1.5"
   required_providers {
     fireflyiii = {
-      source  = "ian-cq/firefly-iii"
+      source  = "terraform.quanianitis.com/ian-cq/firefly-iii"
       version = "~> 0.1"
     }
   }
