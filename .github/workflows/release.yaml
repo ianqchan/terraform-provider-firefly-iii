@@ -361,8 +361,12 @@ jobs:
           for art in "${ARTIFACTS[@]}"; do
             fname=$(basename "$art")
             echo "  + downloads/v${VERSION}/${fname}"
-            gsutil -h "Cache-Control:public, max-age=300" \
-              cp "$art" "gs://${GCS_BUCKET}/downloads/v${VERSION}/${fname}"
+            # gcloud storage (not gsutil) — gsutil uses its own boto credential
+            # chain and ignores the ADC that google-github-actions/auth@v2
+            # writes from the WIF OIDC exchange, so it fails with
+            # "Your credentials are invalid. Please run gcloud auth login".
+            gcloud storage cp "$art" "gs://${GCS_BUCKET}/downloads/v${VERSION}/${fname}" \
+              --cache-control="public, max-age=300"
           done
 
       - name: Upload per-platform protocol JSONs
@@ -373,9 +377,9 @@ jobs:
           find registry-protocol/v1 -type f | while read -r f; do
             rel="${f#registry-protocol/}"
             echo "  + ${rel}"
-            gsutil -h "Content-Type:application/json" \
-              -h "Cache-Control:public, max-age=300" \
-              cp "$f" "gs://${GCS_BUCKET}/${rel}"
+            gcloud storage cp "$f" "gs://${GCS_BUCKET}/${rel}" \
+              --content-type="application/json" \
+              --cache-control="public, max-age=300"
           done
 
       - name: Merge versions index
@@ -390,8 +394,8 @@ jobs:
           CURRENT="${WORK}/current.json"
           UPDATED="${WORK}/updated.json"
 
-          if gsutil -q stat "gs://${GCS_BUCKET}/${VERSIONS_PATH}"; then
-            gsutil cp "gs://${GCS_BUCKET}/${VERSIONS_PATH}" "$CURRENT"
+          if gcloud storage objects describe "gs://${GCS_BUCKET}/${VERSIONS_PATH}" >/dev/null 2>&1; then
+            gcloud storage cp "gs://${GCS_BUCKET}/${VERSIONS_PATH}" "$CURRENT"
           else
             echo '{"versions":[]}' > "$CURRENT"
           fi
@@ -405,19 +409,20 @@ jobs:
           ' "$CURRENT" > "$UPDATED"
 
           echo "Index now contains $(jq '.versions | length' "$UPDATED") version(s)"
-          gsutil -h "Content-Type:application/json" \
-            -h "Cache-Control:public, max-age=60" \
-            cp "$UPDATED" "gs://${GCS_BUCKET}/${VERSIONS_PATH}"
+          gcloud storage cp "$UPDATED" "gs://${GCS_BUCKET}/${VERSIONS_PATH}" \
+            --content-type="application/json" \
+            --cache-control="public, max-age=60"
 
       - name: Upload .well-known/terraform.json
         env:
           GCS_BUCKET: ${{ vars.GCS_BUCKET }}
         run: |
           set -euo pipefail
-          gsutil -h "Content-Type:application/json" \
-            -h "Cache-Control:public, max-age=3600" \
-            cp registry-protocol/.well-known/terraform.json \
-            "gs://${GCS_BUCKET}/.well-known/terraform.json"
+          gcloud storage cp \
+            registry-protocol/.well-known/terraform.json \
+            "gs://${GCS_BUCKET}/.well-known/terraform.json" \
+            --content-type="application/json" \
+            --cache-control="public, max-age=3600"
 
       - name: Summary
         env:
