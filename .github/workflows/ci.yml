@@ -1,0 +1,27 @@
+# Run on every push and PR. Keeps the build honest between releases.
+# Acceptance tests against a real Firefly instance are intentionally
+# *not* run here — they need a long-lived token that we don't want to
+# mount on every PR. Run those manually before tagging.
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./...

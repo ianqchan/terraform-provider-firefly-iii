@@ -1,0 +1,123 @@
+# Release workflow for terraform-provider-firefly-iii.
+#
+# Trigger: pushing a semver tag (v0.1.0, v0.2.3-rc1, ...).
+#
+# What it does:
+#   1. goreleaser builds binaries for the matrix in .goreleaser.yaml,
+#      packages them as zips, writes a SHA256SUMS, and GPG-signs it.
+#   2. goreleaser creates the GitHub Release with the artifacts attached
+#      (so users that don't trust the custom registry can `wget` it).
+#   3. scripts/publish-registry.sh uploads the same artifacts plus the
+#      generated registry protocol JSONs to the custom registry bucket
+#      gs://${GCS_BUCKET}, served as https://terraform.quanianitis.com
+#      via Cloudflare.
+#
+# Required GitHub repo secrets:
+#   GPG_PRIVATE_KEY          ASCII-armored private key, gpg --export-secret-keys -a
+#   GPG_PASSPHRASE           passphrase for the above
+#   GPG_FINGERPRINT          long-form key fingerprint (e.g. 03D21858C2832B22)
+#   GPG_PUBLIC_KEY           ASCII-armored public key, gpg --export -a
+#
+# Required GitHub repo variables (or secrets if you prefer):
+#   GCS_BUCKET               quanianitis-terraform-provider
+#   REGISTRY_HOSTNAME        terraform.quanianitis.com
+#   GCP_WORKLOAD_IDENTITY_PROVIDER   projects/N/locations/global/workloadIdentityPools/POOL/providers/PROVIDER
+#   GCP_SERVICE_ACCOUNT      service account email with roles/storage.objectAdmin on the bucket
+#
+# Notes:
+#   - We auth to GCP via Workload Identity Federation (no JSON key
+#     rotation). If WIF isn't set up yet, swap the google-github-actions/auth
+#     step for one that reads a key from secrets.GCP_SA_KEY.
+#   - The workflow has `id-token: write` so OIDC tokens can be minted
+#     for WIF.
+#   - We do NOT auto-tag from commits. Releases are explicit:
+#     `git tag v0.1.0 && git push origin v0.1.0`.
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write    # for goreleaser to create the GitHub Release
+  id-token: write    # for GCP Workload Identity Federation
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # goreleaser wants the full history for changelog
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Import GPG key
+        id: import_gpg
+        uses: crazy-max/ghaction-import-gpg@v6
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
+
+      - name: Sanity-check fingerprint
+        run: |
+          if [[ "${{ steps.import_gpg.outputs.fingerprint }}" != "${{ secrets.GPG_FINGERPRINT }}" ]]; then
+            echo "Imported key fingerprint (${{ steps.import_gpg.outputs.fingerprint }}) does not match GPG_FINGERPRINT secret (${{ secrets.GPG_FINGERPRINT }})"
+            exit 1
+          fi
+
+      - name: Run goreleaser
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: '~> v2'
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Used by .goreleaser.yaml's signs section.
+          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Stage GPG public key for the registry
+        run: |
+          umask 077
+          echo "${{ secrets.GPG_PUBLIC_KEY }}" > /tmp/gpg-public.asc
+          # gpg --show-keys is a cheap sanity check.
+          gpg --show-keys /tmp/gpg-public.asc
+
+      - name: Publish to self-hosted registry
+        env:
+          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+          REGISTRY_HOSTNAME: ${{ vars.REGISTRY_HOSTNAME }}
+          NAMESPACE: ian-cq
+          PROVIDER_TYPE: firefly-iii
+          # GITHUB_REF_NAME is the tag, e.g. v0.1.0. Strip the leading v.
+          VERSION: ${{ github.ref_name }}
+          GPG_KEY_ID: ${{ secrets.GPG_FINGERPRINT }}
+          GPG_ASCII_ARMOR_PATH: /tmp/gpg-public.asc
+        run: |
+          export VERSION="${VERSION#v}"
+          ./scripts/publish-registry.sh ./dist
+
+      - name: Summary
+        run: |
+          {
+            echo "## Release ${{ github.ref_name }} published"
+            echo
+            echo "* GitHub Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
+            echo "* Custom registry: \`${{ vars.REGISTRY_HOSTNAME }}/ian-cq/firefly-iii\`"
+            echo "* Discovery doc: https://${{ vars.REGISTRY_HOSTNAME }}/.well-known/terraform.json"
+          } >> "$GITHUB_STEP_SUMMARY"
