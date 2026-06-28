@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
 )
 
 var _ resource.Resource = &accountResource{}
@@ -93,7 +94,7 @@ func (r *accountResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"order":             schema.Int64Attribute{Optional: true, Computed: true, Description: "Display order. Server may reassign."},
 			"include_net_worth": schema.BoolAttribute{Optional: true, Computed: true, Description: "Whether this account contributes to net-worth calculations."},
 
-			"iban":           schema.StringAttribute{Optional: true, Computed: true, Description: "IBAN. Stored uppercase; the provider uppercases on write."},
+			"iban":           schema.StringAttribute{Optional: true, Computed: true, Description: "IBAN. Stored uppercase; the provider uppercases on write.", PlanModifiers: []planmodifier.String{planmodifiers.UppercaseString()}},
 			"bic":            schema.StringAttribute{Optional: true, Description: "BIC / SWIFT code."},
 			"account_number": schema.StringAttribute{Optional: true, Description: "Account number / IBAN alternative."},
 
@@ -101,7 +102,7 @@ func (r *accountResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"opening_balance_date": schema.StringAttribute{Optional: true, Computed: true, Description: "Date of the opening balance, YYYY-MM-DD."},
 			"virtual_balance":      schema.StringAttribute{Optional: true, Computed: true, Description: "Virtual balance adjustment."},
 
-			"currency_code": schema.StringAttribute{Optional: true, Computed: true, Description: "ISO 4217 currency code (e.g. \"USD\"). Defaults to the user's primary currency."},
+			"currency_code": schema.StringAttribute{Optional: true, Computed: true, Description: "ISO 4217 currency code (e.g. \"USD\"). Defaults to the user's primary currency.", PlanModifiers: []planmodifier.String{planmodifiers.UppercaseString()}},
 			"currency_id":   schema.StringAttribute{Computed: true, Description: "Numeric Firefly currency ID, resolved from currency_code."},
 
 			"account_role":         schema.StringAttribute{Optional: true, Computed: true, Description: "Role of an asset account. Required when type=asset. One of: defaultAsset, sharedAsset, savingAsset, ccAsset, cashWalletAsset.", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidAccountRoles...)}},
