@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 )
 
 // About is the subset of /v1/about response fields the provider cares
@@ -26,6 +28,11 @@ type About struct {
 // API; its body is {"data": {...about fields...}} with no "attributes"
 // wrapper. We decode it directly here rather than complicating the
 // generic doSingle helper.
+//
+// If the response body isn't JSON (e.g. the request was intercepted by
+// an auth proxy that returned a login page) we surface a dedicated
+// error so the user can tell "auth proxy in front of /api" apart from
+// "Firefly server is broken".
 func (c *Client) Health(ctx context.Context) (About, error) {
 	resp, err := c.do(ctx, http.MethodGet, "/v1/about", nil)
 	if err != nil {
@@ -35,11 +42,20 @@ func (c *Client) Health(ctx context.Context) (About, error) {
 	if err := checkStatus(resp); err != nil {
 		return About{}, err
 	}
+	ct := resp.Header.Get("Content-Type")
+	body, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return About{}, fmt.Errorf("firefly: read /v1/about: %w", readErr)
+	}
+	if !strings.Contains(ct, "json") {
+		return About{}, fmt.Errorf("firefly: /v1/about returned non-JSON (content-type=%q). The Firefly API is likely behind an auth proxy that is intercepting /api requests; configure the proxy to allow Bearer-token requests through to /api/*. Body prefix: %q",
+			ct, truncate(string(body), 200))
+	}
 	var env struct {
 		Data About `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
-		return About{}, fmt.Errorf("firefly: decode /v1/about: %w", err)
+	if err := json.Unmarshal(body, &env); err != nil {
+		return About{}, fmt.Errorf("firefly: decode /v1/about: %w (body prefix: %q)", err, truncate(string(body), 200))
 	}
 	return env.Data, nil
 }

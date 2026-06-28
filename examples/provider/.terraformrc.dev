@@ -1,0 +1,6 @@
+provider_installation {
+  dev_overrides {
+    "ian-cq/firefly-iii" = "/home/quanianitis/go/bin"
+  }
+  direct {}
+}

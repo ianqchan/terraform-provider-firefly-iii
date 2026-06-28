@@ -1,5 +1,6 @@
 # Build artifacts
 terraform-provider-fireflyiii
+terraform-provider-firefly-iii
 *.exe
 dist/
 
