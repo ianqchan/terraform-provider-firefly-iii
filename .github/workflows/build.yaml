@@ -4,14 +4,6 @@
 # same job via workflow_call, so a direct push trigger here would be
 # duplicate work.
 #
-# Parallelism: go build, go vet, and go test are independent — they
-# each chew through ./... using go's internal `-p=GOMAXPROCS` package
-# parallelism, but they don't need to wait on each other. We fan them
-# out as background shell processes, capture each one's output to its
-# own log file, and aggregate failures at the end. On a warm setup-go
-# cache this trims roughly 20-30s off the wall-clock of the gate that
-# release.yaml waits on.
-#
 # Acceptance tests against a real Firefly instance are intentionally
 # *not* run here — they need a long-lived token that shouldn't be
 # mounted on every PR. Run those manually before merging to main.
@@ -33,63 +25,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      # Pre-resolve the module graph once so the three parallel commands
-      # below don't race on populating the module cache. Cheap (~1s)
-      # when setup-go already restored the cache.
-      - name: Warm module cache
-        run: go mod download
-
-      - name: build / vet / test (parallel)
-        run: |
-          set -uo pipefail
-
-          # Run the three commands concurrently. Each writes to its own
-          # log so output isn't interleaved, then we surface the logs in
-          # a stable order at the end. `-p` already defaults to
-          # GOMAXPROCS (4 on ubuntu-latest); set it explicitly so any
-          # future runner size change is visible here.
-          #
-          # `-parallel=4` on `go test` is a no-op until tests that call
-          # `t.Parallel()` are added — there are zero `_test.go` files
-          # in this repo today. The flag is here so the pattern is in
-          # place for when they land.
-          #
-          # `-shuffle=on` randomises test order to catch tests that
-          # depend on each other; harmless with no tests.
-          mkdir -p /tmp/parallel-logs
-
-          go build -p="$(nproc)" ./... \
-            >/tmp/parallel-logs/build.log 2>&1 &
-          PID_BUILD=$!
-
-          go vet ./... \
-            >/tmp/parallel-logs/vet.log 2>&1 &
-          PID_VET=$!
-
-          go test -race -count=1 -shuffle=on \
-              -p="$(nproc)" -parallel="$(nproc)" ./... \
-            >/tmp/parallel-logs/test.log 2>&1 &
-          PID_TEST=$!
-
-          rc=0
-          wait "$PID_BUILD"; ec_build=$?
-          wait "$PID_VET";   ec_vet=$?
-          wait "$PID_TEST";  ec_test=$?
-
-          dump() {
-            local name="$1" ec="$2" log="$3"
-            echo "::group::go ${name} (exit ${ec})"
-            cat "$log"
-            echo "::endgroup::"
-          }
-
-          dump build "$ec_build" /tmp/parallel-logs/build.log
-          dump vet   "$ec_vet"   /tmp/parallel-logs/vet.log
-          dump test  "$ec_test"  /tmp/parallel-logs/test.log
-
-          if [[ $ec_build -ne 0 ]]; then echo "::error::go build failed"; rc=1; fi
-          if [[ $ec_vet   -ne 0 ]]; then echo "::error::go vet failed";   rc=1; fi
-          if [[ $ec_test  -ne 0 ]]; then echo "::error::go test failed";  rc=1; fi
-
-          exit $rc
+      - name: go build
+        run: go build ./...
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -race -count=1 ./...

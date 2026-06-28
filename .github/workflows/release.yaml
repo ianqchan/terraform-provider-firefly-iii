@@ -5,19 +5,19 @@
 # land a commit on main. The workflow itself creates and pushes the
 # git tag.
 #
-# Versioning: every main-push bumps the minor version of the most
-# recent vX.Y.Z tag (vX.(Y+1).0). If no tags exist yet, the first
-# release is v0.1.0. There is no path here to bump major or patch;
+# Versioning: every main-push bumps the patch version of the most
+# recent vX.Y.Z tag (vX.Y.(Z+1)). If no tags exist yet, the first
+# release is v0.1.0. There is no path here to bump major or minor;
 # do that with a hand-crafted tag on a feature branch before merging
 # if you need to (the tag would then exist before this workflow runs,
-# and the next main-push would minor-bump *from* it).
+# and the next main-push would patch-bump *from* it).
 #
 # Job graph:
 #
 #   0. build         — reuses .github/workflows/build.yaml via
 #                      workflow_call: go build / vet / test -race.
 #                      Gates the rest of the pipeline.
-#   1. goreleaser    — computes next minor tag, creates+pushes the
+#   1. goreleaser    — computes next patch tag, creates+pushes the
 #                      tag pointing at the just-merged commit, then
 #                      runs goreleaser against that tag. Uploads dist/
 #                      as a workflow artifact.
@@ -57,7 +57,7 @@ permissions:
   id-token: write    # for GCP Workload Identity Federation
 
 # Serialize main-push releases. Parallel runs would race on tag
-# computation (two runs could both pick the same next minor). Never
+# computation (two runs could both pick the same next patch). Never
 # cancel an in-flight run — half-published releases are worse than a
 # queued run.
 concurrency:
@@ -78,7 +78,7 @@ jobs:
     uses: ./.github/workflows/build.yaml
 
   # ---------------------------------------------------------------------
-  # Job 1: bump minor, push tag, build binary matrix, cut GitHub Release.
+  # Job 1: bump patch, push tag, build binary matrix, cut GitHub Release.
   # ---------------------------------------------------------------------
   goreleaser:
     needs: build
@@ -97,7 +97,7 @@ jobs:
       - name: Fetch existing tags
         run: git fetch --tags --force
 
-      - name: Compute next minor version
+      - name: Compute next patch version
         id: version
         run: |
           set -euo pipefail
@@ -118,8 +118,9 @@ jobs:
             major="${stripped%%.*}"
             rest="${stripped#*.}"
             minor="${rest%%.*}"
-            new_minor=$((minor + 1))
-            new_tag="v${major}.${new_minor}.0"
+            patch="${rest#*.}"
+            new_patch=$((patch + 1))
+            new_tag="v${major}.${minor}.${new_patch}"
             echo "Latest tag: ${latest}  ->  next: ${new_tag}"
           fi
 
@@ -174,12 +175,7 @@ jobs:
         uses: goreleaser/goreleaser-action@v6
         with:
           version: '~> v2'
-          # --parallelism caps how many target (goos,goarch) builds run
-          # concurrently. Default is GOMAXPROCS; ubuntu-latest is 4
-          # vCPU, so the effective ceiling is 4 today. Setting it
-          # explicitly to nproc makes the intent visible and lets a
-          # future larger-runner swap take effect without an edit here.
-          args: release --clean --parallelism=4
+          args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
@@ -316,6 +312,12 @@ jobs:
           path: registry-protocol/
           retention-days: 7
           if-no-files-found: error
+          # The .well-known/terraform.json discovery doc lives in a
+          # dotted directory; actions/upload-artifact@v4 excludes hidden
+          # paths by default (v4.4+), so the artifact would otherwise
+          # ship without it and the publish job would fail on cp with
+          # "URLs matched no objects or files".
+          include-hidden-files: true
 
   # ---------------------------------------------------------------------
   # Job 3: push everything to GCS. Authenticates via WIF; no keys.
