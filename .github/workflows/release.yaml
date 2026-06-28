@@ -1,16 +1,26 @@
 # Release workflow for terraform-provider-firefly-iii.
 #
-# Trigger: pushing a semver tag (v0.1.0, v0.2.3-rc1, ...).
+# Trigger: push to main only. Tag-push and workflow_dispatch are
+# intentionally NOT triggers — the only way to cut a release is to
+# land a commit on main. The workflow itself creates and pushes the
+# git tag.
 #
-# Four jobs in sequence:
+# Versioning: every main-push bumps the minor version of the most
+# recent vX.Y.Z tag (vX.(Y+1).0). If no tags exist yet, the first
+# release is v0.1.0. There is no path here to bump major or patch;
+# do that with a hand-crafted tag on a feature branch before merging
+# if you need to (the tag would then exist before this workflow runs,
+# and the next main-push would minor-bump *from* it).
+#
+# Job graph:
 #
 #   0. build         — reuses .github/workflows/build.yaml via
 #                      workflow_call: go build / vet / test -race.
-#                      Gates the rest of the pipeline so a tag that
-#                      doesn't build can't burn a broken release.
-#   1. goreleaser    — builds the binary matrix, GPG-signs SHA256SUMS,
-#                      creates the GitHub Release, and uploads dist/ as
-#                      a workflow artifact.
+#                      Gates the rest of the pipeline.
+#   1. goreleaser    — computes next minor tag, creates+pushes the
+#                      tag pointing at the just-merged commit, then
+#                      runs goreleaser against that tag. Uploads dist/
+#                      as a workflow artifact.
 #   2. registry      — downloads dist/, generates the Terraform Provider
 #                      Registry Protocol JSON files (per-platform
 #                      download responses + a new versions entry) from
@@ -35,21 +45,24 @@
 #   REGISTRY_HOSTNAME                terraform.quanianitis.com
 #   GCP_WORKLOAD_IDENTITY_PROVIDER   projects/N/locations/global/workloadIdentityPools/POOL/providers/PROVIDER
 #   GCP_SERVICE_ACCOUNT              service account email with roles/storage.objectAdmin on the bucket
-#
-# Releases are explicit. There is no automatic tagging from commits:
-#
-#   git tag v0.1.0
-#   git push origin v0.1.0
 name: release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
 
 permissions:
-  contents: write    # for goreleaser to create the GitHub Release
+  contents: write    # for goreleaser to create the GitHub Release + this workflow to push a tag
   id-token: write    # for GCP Workload Identity Federation
+
+# Serialize main-push releases. Parallel runs would race on tag
+# computation (two runs could both pick the same next minor). Never
+# cancel an in-flight run — half-published releases are worse than a
+# queued run.
+concurrency:
+  group: release-${{ github.workflow }}
+  cancel-in-progress: false
 
 env:
   NAMESPACE: ian-cq
@@ -65,31 +78,83 @@ jobs:
     uses: ./.github/workflows/build.yaml
 
   # ---------------------------------------------------------------------
-  # Job 1: build the binary matrix and cut a GitHub Release.
+  # Job 1: bump minor, push tag, build binary matrix, cut GitHub Release.
   # ---------------------------------------------------------------------
   goreleaser:
     needs: build
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0   # goreleaser needs full history for the changelog
+          # Use the default GITHUB_TOKEN; permissions.contents=write above
+          # is sufficient to push tags back to the same repo.
+
+      - name: Fetch existing tags
+        run: git fetch --tags --force
+
+      - name: Compute next minor version
+        id: version
+        run: |
+          set -euo pipefail
+
+          # Most recent semver tag, sorted by version (not commit date).
+          # Restricted to plain vX.Y.Z — prereleases (vX.Y.Z-rc1, etc.)
+          # are deliberately ignored so a stray prerelease tag doesn't
+          # mis-seed the bump.
+          latest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | head -n1 || true)
+
+          if [[ -z "$latest" ]]; then
+            new_tag="v0.1.0"
+            echo "No existing release tag; seeding at ${new_tag}"
+          else
+            stripped="${latest#v}"
+            major="${stripped%%.*}"
+            rest="${stripped#*.}"
+            minor="${rest%%.*}"
+            new_minor=$((minor + 1))
+            new_tag="v${major}.${new_minor}.0"
+            echo "Latest tag: ${latest}  ->  next: ${new_tag}"
+          fi
+
+          new_version="${new_tag#v}"
+          echo "tag=${new_tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${new_version}" >> "$GITHUB_OUTPUT"
+
+      - name: Create and push tag
+        env:
+          NEW_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Defensive: refuse to clobber an existing tag. If this fires,
+          # something else (a manual tag push, a previous failed run that
+          # made it past this step) already created it; investigate
+          # before re-running.
+          if git rev-parse -q --verify "refs/tags/${NEW_TAG}" >/dev/null; then
+            echo "Tag ${NEW_TAG} already exists locally" >&2
+            exit 1
+          fi
+          if git ls-remote --tags origin "refs/tags/${NEW_TAG}" | grep -q .; then
+            echo "Tag ${NEW_TAG} already exists on origin" >&2
+            exit 1
+          fi
+
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${NEW_TAG}" -m "release ${NEW_TAG}"
+          git push origin "${NEW_TAG}"
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Derive version (strip leading v)
-        id: version
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "Release version: $v"
 
       - name: Import GPG key
         id: import_gpg
@@ -113,6 +178,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+          # We're on the main branch HEAD but just created the tag
+          # pointing at this same commit; tell goreleaser to use it
+          # explicitly so it doesn't try to derive a version from
+          # `git describe` ambiguity.
+          GORELEASER_CURRENT_TAG: ${{ steps.version.outputs.tag }}
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
@@ -352,11 +422,12 @@ jobs:
       - name: Summary
         env:
           VERSION: ${{ needs.goreleaser.outputs.version }}
+          TAG: ${{ needs.goreleaser.outputs.tag }}
         run: |
           {
-            echo "## Release v${VERSION} published"
+            echo "## Release ${TAG} published"
             echo
-            echo "* GitHub Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
+            echo "* GitHub Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${TAG}"
             echo "* Custom registry source: \`${{ vars.REGISTRY_HOSTNAME }}/${NAMESPACE}/${PROVIDER_TYPE}\`"
             echo "* Discovery doc: https://${{ vars.REGISTRY_HOSTNAME }}/.well-known/terraform.json"
             echo "* Versions index: https://${{ vars.REGISTRY_HOSTNAME }}/v1/providers/${NAMESPACE}/${PROVIDER_TYPE}/versions"

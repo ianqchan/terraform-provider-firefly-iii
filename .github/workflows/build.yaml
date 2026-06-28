@@ -1,15 +1,15 @@
-# Build workflow: runs on every push to main, every PR, and as a
-# reusable workflow called by release.yaml before tagging a release.
+# Build workflow: runs on every PR and as a reusable workflow called
+# by release.yaml on pushes to main. Push-to-main does NOT trigger
+# build.yaml directly — release.yaml gates the release on this exact
+# same job via workflow_call, so a direct push trigger here would be
+# duplicate work.
 #
 # Acceptance tests against a real Firefly instance are intentionally
 # *not* run here — they need a long-lived token that shouldn't be
-# mounted on every PR. Run those manually before tagging.
+# mounted on every PR. Run those manually before merging to main.
 name: build
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
   workflow_call:
 
