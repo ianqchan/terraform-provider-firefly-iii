@@ -54,6 +54,7 @@ func (r *categoryResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"notes": schema.StringAttribute{
 				Description: "Free-form notes attached to the category.",
 				Optional:    true,
+				Computed:    true,
 				PlanModifiers: []planmodifier.String{
 					planmodifiers.TrimTrailingWhitespaceString(),
 				},

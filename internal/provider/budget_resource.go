@@ -62,7 +62,7 @@ func (r *budgetResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Computed:    true,
 				Description: "Display order. Server may reassign.",
 			},
-			"notes":         schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
+			"notes":         schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
 			"fire_webhooks": schema.BoolAttribute{Optional: true, Description: "Whether to fire webhooks on changes. Defaults true server-side."},
 
 			"auto_budget_type": schema.StringAttribute{

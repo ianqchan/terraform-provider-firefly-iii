@@ -114,7 +114,7 @@ func (r *accountResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"interest":            schema.StringAttribute{Optional: true, Description: "Liability interest rate as a string (e.g. \"5.5\")."},
 			"interest_period":     schema.StringAttribute{Optional: true, Description: "How often interest is applied. One of: daily, weekly, monthly, quarterly, half-year, yearly.", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidInterestPeriods...)}},
 
-			"notes":      schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
+			"notes":      schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
 			"latitude":   schema.Float64Attribute{Optional: true},
 			"longitude":  schema.Float64Attribute{Optional: true},
 			"zoom_level": schema.Int64Attribute{Optional: true},
