@@ -11,7 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
-	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/fireflytypes"
 )
 
 var _ resource.Resource = &ruleGroupResource{}
@@ -23,13 +23,13 @@ func NewRuleGroupResource() resource.Resource { return &ruleGroupResource{} }
 type ruleGroupResource struct{ client *firefly.Client }
 
 type ruleGroupModel struct {
-	ID          types.String `tfsdk:"id"`
-	Title       types.String `tfsdk:"title"`
-	Description types.String `tfsdk:"description"`
-	Order       types.Int64  `tfsdk:"order"`
-	Active      types.Bool   `tfsdk:"active"`
-	CreatedAt   types.String `tfsdk:"created_at"`
-	UpdatedAt   types.String `tfsdk:"updated_at"`
+	ID          types.String                    `tfsdk:"id"`
+	Title       types.String                    `tfsdk:"title"`
+	Description fireflytypes.TrimmedStringValue `tfsdk:"description"`
+	Order       types.Int64                     `tfsdk:"order"`
+	Active      types.Bool                      `tfsdk:"active"`
+	CreatedAt   types.String                    `tfsdk:"created_at"`
+	UpdatedAt   types.String                    `tfsdk:"updated_at"`
 }
 
 func (r *ruleGroupResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -42,7 +42,7 @@ func (r *ruleGroupResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 		Attributes: map[string]schema.Attribute{
 			"id":          schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"title":       schema.StringAttribute{Required: true, Description: "Rule group title. Must be unique within a user."},
-			"description": schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
+			"description": schema.StringAttribute{Optional: true, CustomType: fireflytypes.TrimmedStringType{}, Description: "Free-form description. Trailing whitespace absorbed by the custom string type."},
 			"order":       schema.Int64Attribute{Optional: true, Computed: true},
 			"active":      schema.BoolAttribute{Optional: true, Computed: true, Description: "Defaults to true."},
 			"created_at":  schema.StringAttribute{Computed: true},
@@ -124,7 +124,7 @@ func (r *ruleGroupResource) ImportState(ctx context.Context, req resource.Import
 func ruleGroupToAPI(m ruleGroupModel) firefly.RuleGroup {
 	return firefly.RuleGroup{
 		Title:       m.Title.ValueString(),
-		Description: strFromTF(m.Description),
+		Description: m.Description.AsPointer(),
 		Order:       intFromTF(m.Order),
 		Active:      boolFromTF(m.Active),
 	}
@@ -133,7 +133,7 @@ func ruleGroupToAPI(m ruleGroupModel) firefly.RuleGroup {
 func ruleGroupToState(out firefly.Item[firefly.RuleGroup], m *ruleGroupModel) {
 	m.ID = types.StringValue(out.ID)
 	m.Title = types.StringValue(out.Attributes.Title)
-	m.Description = strToTF(out.Attributes.Description)
+	m.Description = fireflytypes.NewTrimmedStringPointerValue(out.Attributes.Description)
 	m.Order = intToTF(out.Attributes.Order)
 	m.Active = boolToTF(out.Attributes.Active)
 	m.CreatedAt = strToTFNonEmpty(out.Attributes.CreatedAt)

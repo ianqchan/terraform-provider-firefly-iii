@@ -13,7 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
-	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/fireflytypes"
 )
 
 var _ resource.Resource = &ruleResource{}
@@ -28,16 +28,16 @@ type ruleResource struct{ client *firefly.Client }
 // ordered Lists of nested objects so the user can express order via
 // HCL position; on Read we preserve server-returned order.
 type ruleModel struct {
-	ID             types.String `tfsdk:"id"`
-	Title          types.String `tfsdk:"title"`
-	Description    types.String `tfsdk:"description"`
-	RuleGroupID    types.String `tfsdk:"rule_group_id"`
-	RuleGroupTitle types.String `tfsdk:"rule_group_title"`
-	Order          types.Int64  `tfsdk:"order"`
-	Trigger        types.String `tfsdk:"trigger"`
-	Active         types.Bool   `tfsdk:"active"`
-	Strict         types.Bool   `tfsdk:"strict"`
-	StopProcessing types.Bool   `tfsdk:"stop_processing"`
+	ID             types.String                    `tfsdk:"id"`
+	Title          types.String                    `tfsdk:"title"`
+	Description    fireflytypes.TrimmedStringValue `tfsdk:"description"`
+	RuleGroupID    types.String                    `tfsdk:"rule_group_id"`
+	RuleGroupTitle types.String                    `tfsdk:"rule_group_title"`
+	Order          types.Int64                     `tfsdk:"order"`
+	Trigger        types.String                    `tfsdk:"trigger"`
+	Active         types.Bool                      `tfsdk:"active"`
+	Strict         types.Bool                      `tfsdk:"strict"`
+	StopProcessing types.Bool                      `tfsdk:"stop_processing"`
 
 	Triggers []ruleTriggerModel `tfsdk:"triggers"`
 	Actions  []ruleActionModel  `tfsdk:"actions"`
@@ -73,7 +73,7 @@ func (r *ruleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 		Attributes: map[string]schema.Attribute{
 			"id":          schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"title":       schema.StringAttribute{Required: true},
-			"description": schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
+			"description": schema.StringAttribute{Optional: true, CustomType: fireflytypes.TrimmedStringType{}, Description: "Free-form description. Trailing whitespace absorbed by the custom string type."},
 
 			"rule_group_id":    schema.StringAttribute{Optional: true, Computed: true, Description: "Numeric ID of the parent rule group. Exactly one of rule_group_id or rule_group_title is required on create."},
 			"rule_group_title": schema.StringAttribute{Optional: true, Description: "Title of the parent rule group; resolved server-side. Use rule_group_id once known."},
@@ -199,7 +199,7 @@ func (r *ruleResource) ImportState(ctx context.Context, req resource.ImportState
 func ruleToAPI(m ruleModel) firefly.Rule {
 	out := firefly.Rule{
 		Title:          m.Title.ValueString(),
-		Description:    strFromTF(m.Description),
+		Description:    m.Description.AsPointer(),
 		Order:          intFromTF(m.Order),
 		Active:         boolFromTF(m.Active),
 		Strict:         boolFromTF(m.Strict),
@@ -244,7 +244,7 @@ func ruleToAPI(m ruleModel) firefly.Rule {
 func ruleToState(out firefly.Item[firefly.Rule], m *ruleModel) {
 	m.ID = types.StringValue(out.ID)
 	m.Title = types.StringValue(out.Attributes.Title)
-	m.Description = strToTF(out.Attributes.Description)
+	m.Description = fireflytypes.NewTrimmedStringPointerValue(out.Attributes.Description)
 	if out.Attributes.RuleGroupID != "" {
 		m.RuleGroupID = types.StringValue(out.Attributes.RuleGroupID)
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
-	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/fireflytypes"
 )
 
 var _ resource.Resource = &categoryResource{}
@@ -25,11 +25,11 @@ type categoryResource struct {
 }
 
 type categoryModel struct {
-	ID        types.String `tfsdk:"id"`
-	Name      types.String `tfsdk:"name"`
-	Notes     types.String `tfsdk:"notes"`
-	CreatedAt types.String `tfsdk:"created_at"`
-	UpdatedAt types.String `tfsdk:"updated_at"`
+	ID        types.String                    `tfsdk:"id"`
+	Name      types.String                    `tfsdk:"name"`
+	Notes     fireflytypes.TrimmedStringValue `tfsdk:"notes"`
+	CreatedAt types.String                    `tfsdk:"created_at"`
+	UpdatedAt types.String                    `tfsdk:"updated_at"`
 }
 
 func (r *categoryResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -52,12 +52,9 @@ func (r *categoryResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Required:    true,
 			},
 			"notes": schema.StringAttribute{
-				Description: "Free-form notes attached to the category.",
+				Description: "Free-form notes attached to the category. Trailing whitespace is stripped by Firefly on write; the provider's custom string type treats \"foo\" and \"foo\\n\" as equivalent so heredoc configs don't churn.",
 				Optional:    true,
-				Computed:    true,
-				PlanModifiers: []planmodifier.String{
-					planmodifiers.TrimTrailingWhitespaceString(),
-				},
+				CustomType:  fireflytypes.TrimmedStringType{},
 			},
 			"created_at": schema.StringAttribute{
 				Description: "ISO 8601 creation timestamp.",
@@ -86,7 +83,7 @@ func (r *categoryResource) Create(ctx context.Context, req resource.CreateReques
 	}
 	in := firefly.Category{
 		Name:  plan.Name.ValueString(),
-		Notes: strFromTF(plan.Notes),
+		Notes: plan.Notes.AsPointer(),
 	}
 	out, err := r.client.CreateCategory(ctx, in)
 	if err != nil {
@@ -124,7 +121,7 @@ func (r *categoryResource) Update(ctx context.Context, req resource.UpdateReques
 	}
 	in := firefly.Category{
 		Name:  plan.Name.ValueString(),
-		Notes: strFromTF(plan.Notes),
+		Notes: plan.Notes.AsPointer(),
 	}
 	out, err := r.client.UpdateCategory(ctx, plan.ID.ValueString(), in)
 	if err != nil {
@@ -153,7 +150,7 @@ func (r *categoryResource) ImportState(ctx context.Context, req resource.ImportS
 func categoryToState(out firefly.Item[firefly.Category], m *categoryModel) {
 	m.ID = types.StringValue(out.ID)
 	m.Name = types.StringValue(out.Attributes.Name)
-	m.Notes = strToTF(out.Attributes.Notes)
+	m.Notes = fireflytypes.NewTrimmedStringPointerValue(out.Attributes.Notes)
 	m.CreatedAt = strToTFNonEmpty(out.Attributes.CreatedAt)
 	m.UpdatedAt = strToTFNonEmpty(out.Attributes.UpdatedAt)
 }

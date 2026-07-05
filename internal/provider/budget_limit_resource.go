@@ -13,7 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
-	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/fireflytypes"
 )
 
 var _ resource.Resource = &budgetLimitResource{}
@@ -25,18 +25,18 @@ func NewBudgetLimitResource() resource.Resource { return &budgetLimitResource{} 
 type budgetLimitResource struct{ client *firefly.Client }
 
 type budgetLimitModel struct {
-	ID           types.String `tfsdk:"id"`
-	BudgetID     types.String `tfsdk:"budget_id"`
-	Start        types.String `tfsdk:"start"`
-	End          types.String `tfsdk:"end"`
-	Amount       types.String `tfsdk:"amount"`
-	CurrencyCode types.String `tfsdk:"currency_code"`
-	CurrencyID   types.String `tfsdk:"currency_id"`
-	Notes        types.String `tfsdk:"notes"`
-	Period       types.String `tfsdk:"period"`
-	FireWebhooks types.Bool   `tfsdk:"fire_webhooks"`
-	CreatedAt    types.String `tfsdk:"created_at"`
-	UpdatedAt    types.String `tfsdk:"updated_at"`
+	ID           types.String                    `tfsdk:"id"`
+	BudgetID     types.String                    `tfsdk:"budget_id"`
+	Start        types.String                    `tfsdk:"start"`
+	End          types.String                    `tfsdk:"end"`
+	Amount       types.String                    `tfsdk:"amount"`
+	CurrencyCode types.String                    `tfsdk:"currency_code"`
+	CurrencyID   types.String                    `tfsdk:"currency_id"`
+	Notes        fireflytypes.TrimmedStringValue `tfsdk:"notes"`
+	Period       types.String                    `tfsdk:"period"`
+	FireWebhooks types.Bool                      `tfsdk:"fire_webhooks"`
+	CreatedAt    types.String                    `tfsdk:"created_at"`
+	UpdatedAt    types.String                    `tfsdk:"updated_at"`
 }
 
 func (r *budgetLimitResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -62,7 +62,7 @@ func (r *budgetLimitResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"amount":        schema.StringAttribute{Required: true, Description: "Limit amount as a string (e.g. \"500.00\")."},
 			"currency_code": schema.StringAttribute{Optional: true, Description: "Currency code; defaults to the user's primary currency."},
 			"currency_id":   schema.StringAttribute{Computed: true},
-			"notes":         schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
+			"notes":         schema.StringAttribute{Optional: true, CustomType: fireflytypes.TrimmedStringType{}, Description: "Free-form notes. Firefly strips trailing whitespace on write; the custom string type absorbs the round-trip."},
 			"period":        schema.StringAttribute{Computed: true, Description: "Auto-budget period that produced this limit, if any."},
 			"fire_webhooks": schema.BoolAttribute{Optional: true},
 			"created_at":    schema.StringAttribute{Computed: true},
@@ -158,7 +158,7 @@ func budgetLimitToAPI(m budgetLimitModel) firefly.BudgetLimit {
 		End:          m.End.ValueString(),
 		Amount:       m.Amount.ValueString(),
 		CurrencyCode: strFromTF(m.CurrencyCode),
-		Notes:        strFromTF(m.Notes),
+		Notes:        m.Notes.AsPointer(),
 		FireWebhooks: boolFromTF(m.FireWebhooks),
 	}
 }
@@ -171,7 +171,7 @@ func budgetLimitToState(out firefly.Item[firefly.BudgetLimit], budgetID string, 
 	m.Amount = types.StringValue(out.Attributes.Amount)
 	m.CurrencyCode = strToTF(out.Attributes.CurrencyCode)
 	m.CurrencyID = strToTF(out.Attributes.CurrencyID)
-	m.Notes = strToTF(out.Attributes.Notes)
+	m.Notes = fireflytypes.NewTrimmedStringPointerValue(out.Attributes.Notes)
 	m.Period = strToTF(out.Attributes.Period)
 	m.CreatedAt = strToTFNonEmpty(out.Attributes.CreatedAt)
 	m.UpdatedAt = strToTFNonEmpty(out.Attributes.UpdatedAt)

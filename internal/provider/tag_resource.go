@@ -11,7 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
-	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/fireflytypes"
 )
 
 var _ resource.Resource = &tagResource{}
@@ -25,15 +25,15 @@ type tagResource struct {
 }
 
 type tagModel struct {
-	ID          types.String  `tfsdk:"id"`
-	Tag         types.String  `tfsdk:"tag"`
-	Date        types.String  `tfsdk:"date"`
-	Description types.String  `tfsdk:"description"`
-	Latitude    types.Float64 `tfsdk:"latitude"`
-	Longitude   types.Float64 `tfsdk:"longitude"`
-	ZoomLevel   types.Int64   `tfsdk:"zoom_level"`
-	CreatedAt   types.String  `tfsdk:"created_at"`
-	UpdatedAt   types.String  `tfsdk:"updated_at"`
+	ID          types.String                    `tfsdk:"id"`
+	Tag         types.String                    `tfsdk:"tag"`
+	Date        types.String                    `tfsdk:"date"`
+	Description fireflytypes.TrimmedStringValue `tfsdk:"description"`
+	Latitude    types.Float64                   `tfsdk:"latitude"`
+	Longitude   types.Float64                   `tfsdk:"longitude"`
+	ZoomLevel   types.Int64                     `tfsdk:"zoom_level"`
+	CreatedAt   types.String                    `tfsdk:"created_at"`
+	UpdatedAt   types.String                    `tfsdk:"updated_at"`
 }
 
 func (r *tagResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -58,11 +58,9 @@ func (r *tagResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				Optional:    true,
 			},
 			"description": schema.StringAttribute{
-				Description: "Free-form description.",
+				Description: "Free-form description. Trailing whitespace is stripped by Firefly on write; the custom string type absorbs the round-trip.",
 				Optional:    true,
-				PlanModifiers: []planmodifier.String{
-					planmodifiers.TrimTrailingWhitespaceString(),
-				},
+				CustomType:  fireflytypes.TrimmedStringType{},
 			},
 			"latitude":   schema.Float64Attribute{Description: "Latitude for map placement.", Optional: true},
 			"longitude":  schema.Float64Attribute{Description: "Longitude for map placement.", Optional: true},
@@ -147,7 +145,7 @@ func tagToAPI(m tagModel) firefly.Tag {
 	return firefly.Tag{
 		Tag:         m.Tag.ValueString(),
 		Date:        strFromTF(m.Date),
-		Description: strFromTF(m.Description),
+		Description: m.Description.AsPointer(),
 		Latitude:    float64FromTF(m.Latitude),
 		Longitude:   float64FromTF(m.Longitude),
 		ZoomLevel:   intFromTF(m.ZoomLevel),
@@ -158,7 +156,7 @@ func tagToState(out firefly.Item[firefly.Tag], m *tagModel) {
 	m.ID = types.StringValue(out.ID)
 	m.Tag = types.StringValue(out.Attributes.Tag)
 	m.Date = strToTF(out.Attributes.Date)
-	m.Description = strToTF(out.Attributes.Description)
+	m.Description = fireflytypes.NewTrimmedStringPointerValue(out.Attributes.Description)
 	m.Latitude = float64ToTF(out.Attributes.Latitude)
 	m.Longitude = float64ToTF(out.Attributes.Longitude)
 	m.ZoomLevel = intToTF(out.Attributes.ZoomLevel)

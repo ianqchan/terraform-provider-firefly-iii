@@ -13,7 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
-	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/fireflytypes"
 )
 
 var _ resource.Resource = &budgetResource{}
@@ -25,12 +25,12 @@ func NewBudgetResource() resource.Resource { return &budgetResource{} }
 type budgetResource struct{ client *firefly.Client }
 
 type budgetModel struct {
-	ID           types.String `tfsdk:"id"`
-	Name         types.String `tfsdk:"name"`
-	Active       types.Bool   `tfsdk:"active"`
-	Order        types.Int64  `tfsdk:"order"`
-	Notes        types.String `tfsdk:"notes"`
-	FireWebhooks types.Bool   `tfsdk:"fire_webhooks"`
+	ID           types.String                    `tfsdk:"id"`
+	Name         types.String                    `tfsdk:"name"`
+	Active       types.Bool                      `tfsdk:"active"`
+	Order        types.Int64                     `tfsdk:"order"`
+	Notes        fireflytypes.TrimmedStringValue `tfsdk:"notes"`
+	FireWebhooks types.Bool                      `tfsdk:"fire_webhooks"`
 
 	AutoBudgetType         types.String `tfsdk:"auto_budget_type"`
 	AutoBudgetCurrencyCode types.String `tfsdk:"auto_budget_currency_code"`
@@ -62,7 +62,7 @@ func (r *budgetResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Computed:    true,
 				Description: "Display order. Server may reassign.",
 			},
-			"notes":         schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
+			"notes":         schema.StringAttribute{Optional: true, CustomType: fireflytypes.TrimmedStringType{}, Description: "Free-form notes. Firefly strips trailing whitespace on write; the custom string type absorbs the round-trip."},
 			"fire_webhooks": schema.BoolAttribute{Optional: true, Description: "Whether to fire webhooks on changes. Defaults true server-side."},
 
 			"auto_budget_type": schema.StringAttribute{
@@ -160,7 +160,7 @@ func budgetToAPI(m budgetModel) firefly.Budget {
 		Name:                   m.Name.ValueString(),
 		Active:                 boolFromTF(m.Active),
 		Order:                  intFromTF(m.Order),
-		Notes:                  strFromTF(m.Notes),
+		Notes:                  m.Notes.AsPointer(),
 		FireWebhooks:           boolFromTF(m.FireWebhooks),
 		AutoBudgetType:         strFromTF(m.AutoBudgetType),
 		AutoBudgetCurrencyCode: strFromTF(m.AutoBudgetCurrencyCode),
@@ -174,7 +174,7 @@ func budgetToState(out firefly.Item[firefly.Budget], m *budgetModel) {
 	m.Name = types.StringValue(out.Attributes.Name)
 	m.Active = boolToTF(out.Attributes.Active)
 	m.Order = intToTF(out.Attributes.Order)
-	m.Notes = strToTF(out.Attributes.Notes)
+	m.Notes = fireflytypes.NewTrimmedStringPointerValue(out.Attributes.Notes)
 	// fire_webhooks is a write-only behavioural flag; preserve whatever
 	// the user wrote in HCL by not touching it on Read. The framework's
 	// "value not modified" semantics keep it stable.

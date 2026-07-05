@@ -180,6 +180,7 @@ func (p *fireflyProvider) DataSources(_ context.Context) []func() datasource.Dat
 		NewTagDataSource,
 		NewBudgetDataSource,
 		NewAccountDataSource,
+		NewCurrencyDataSource,
 		NewRuleGroupDataSource,
 		NewRuleDataSource,
 	}

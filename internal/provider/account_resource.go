@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/fireflytypes"
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
 )
 
@@ -58,10 +59,10 @@ type accountModel struct {
 	Interest           types.String `tfsdk:"interest"`
 	InterestPeriod     types.String `tfsdk:"interest_period"`
 
-	Notes     types.String  `tfsdk:"notes"`
-	Latitude  types.Float64 `tfsdk:"latitude"`
-	Longitude types.Float64 `tfsdk:"longitude"`
-	ZoomLevel types.Int64   `tfsdk:"zoom_level"`
+	Notes     fireflytypes.TrimmedStringValue `tfsdk:"notes"`
+	Latitude  types.Float64                   `tfsdk:"latitude"`
+	Longitude types.Float64                   `tfsdk:"longitude"`
+	ZoomLevel types.Int64                     `tfsdk:"zoom_level"`
 
 	// SafeDelete, when true (the default), refuses to destroy an asset
 	// account whose current_balance is non-zero. Firefly cascade-deletes
@@ -102,8 +103,8 @@ func (r *accountResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"opening_balance_date": schema.StringAttribute{Optional: true, Computed: true, Description: "Date of the opening balance, YYYY-MM-DD."},
 			"virtual_balance":      schema.StringAttribute{Optional: true, Computed: true, Description: "Virtual balance adjustment."},
 
-			"currency_code": schema.StringAttribute{Optional: true, Computed: true, Description: "ISO 4217 currency code (e.g. \"USD\"). Defaults to the user's primary currency.", PlanModifiers: []planmodifier.String{planmodifiers.UppercaseString()}},
-			"currency_id":   schema.StringAttribute{Computed: true, Description: "Numeric Firefly currency ID, resolved from currency_code."},
+			"currency_code": schema.StringAttribute{Optional: true, Computed: true, Description: "ISO 4217 currency code (e.g. \"USD\"). Defaults to the user's primary currency. Mutually exclusive with currency_id; supply either.", PlanModifiers: []planmodifier.String{planmodifiers.UppercaseString()}},
+			"currency_id":   schema.StringAttribute{Optional: true, Computed: true, Description: "Numeric Firefly currency ID. Prefer looking this up via the fireflyiii_currency data source rather than hardcoding. Mutually exclusive with currency_code."},
 
 			"account_role":         schema.StringAttribute{Optional: true, Computed: true, Description: "Role of an asset account. Required when type=asset. One of: defaultAsset, sharedAsset, savingAsset, ccAsset, cashWalletAsset.", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidAccountRoles...)}},
 			"credit_card_type":     schema.StringAttribute{Optional: true, Description: "Credit card billing model. Required when account_role=ccAsset. Only legal value is \"monthlyFull\".", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidCreditCardTypes...)}},
@@ -114,7 +115,7 @@ func (r *accountResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"interest":            schema.StringAttribute{Optional: true, Description: "Liability interest rate as a string (e.g. \"5.5\")."},
 			"interest_period":     schema.StringAttribute{Optional: true, Description: "How often interest is applied. One of: daily, weekly, monthly, quarterly, half-year, yearly.", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidInterestPeriods...)}},
 
-			"notes":      schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
+			"notes":      schema.StringAttribute{Optional: true, CustomType: fireflytypes.TrimmedStringType{}, Description: "Free-form notes. Firefly strips trailing whitespace on write; the custom string type absorbs the round-trip so heredoc configs don't churn."},
 			"latitude":   schema.Float64Attribute{Optional: true},
 			"longitude":  schema.Float64Attribute{Optional: true},
 			"zoom_level": schema.Int64Attribute{Optional: true},
@@ -141,6 +142,17 @@ func (r *accountResource) ValidateConfig(ctx context.Context, req resource.Valid
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// currency_code and currency_id are two ways to say the same thing.
+	// Firefly's API accepts either but will error if they disagree; catch
+	// both-set at plan time so the error is actionable.
+	codeSet := !cfg.CurrencyCode.IsNull() && !cfg.CurrencyCode.IsUnknown() && cfg.CurrencyCode.ValueString() != ""
+	idSet := !cfg.CurrencyID.IsNull() && !cfg.CurrencyID.IsUnknown() && cfg.CurrencyID.ValueString() != ""
+	if codeSet && idSet {
+		resp.Diagnostics.AddAttributeError(path.Root("currency_id"),
+			"currency_code and currency_id are mutually exclusive",
+			"Set exactly one; the provider (and Firefly) will resolve the other.")
+	}
+
 	if cfg.Type.IsNull() || cfg.Type.IsUnknown() {
 		return
 	}
@@ -264,15 +276,17 @@ func (r *accountResource) ImportState(ctx context.Context, req resource.ImportSt
 // accountToAPI builds the wire-format Account. onCreate distinguishes
 // create (type is required) from update (type is stripped server-side).
 func accountToAPI(m accountModel, onCreate bool) firefly.Account {
-	// Firefly ignores currency_code on revenue/expense accounts (they
-	// inherit per-transaction currency and the API returns the user's
-	// default when read). Sending MYR on a revenue account then reading
-	// back EUR produces "provider produced inconsistent result after
-	// apply"; drop the field on the wire for those types so the plan
-	// matches what the server stores.
-	currency := m.CurrencyCode
+	// Firefly ignores currency_code/currency_id on revenue/expense
+	// accounts (they inherit per-transaction currency and the API
+	// returns the user's default when read). Sending MYR on a revenue
+	// account then reading back EUR produces "provider produced
+	// inconsistent result after apply"; drop both fields on the wire
+	// for those types so the plan matches what the server stores.
+	currencyCode := m.CurrencyCode
+	currencyID := m.CurrencyID
 	if t := m.Type.ValueString(); t == "revenue" || t == "expense" {
-		currency = types.StringNull()
+		currencyCode = types.StringNull()
+		currencyID = types.StringNull()
 	}
 	out := firefly.Account{
 		Name:               m.Name.ValueString(),
@@ -285,7 +299,8 @@ func accountToAPI(m accountModel, onCreate bool) firefly.Account {
 		OpeningBalance:     strFromTF(m.OpeningBalance),
 		OpeningBalanceAt:   strFromTF(m.OpeningBalanceDate),
 		VirtualBalance:     strFromTF(m.VirtualBalance),
-		CurrencyCode:       normaliseCurrencyCode(strFromTF(currency)),
+		CurrencyCode:       normaliseCurrencyCode(strFromTF(currencyCode)),
+		CurrencyID:         strFromTF(currencyID),
 		AccountRole:        strFromTF(m.AccountRole),
 		CreditCardType:     strFromTF(m.CreditCardType),
 		MonthlyPaymentDate: strFromTF(m.MonthlyPaymentDate),
@@ -293,7 +308,7 @@ func accountToAPI(m accountModel, onCreate bool) firefly.Account {
 		LiabilityDirection: strFromTF(m.LiabilityDirection),
 		Interest:           strFromTF(m.Interest),
 		InterestPeriod:     strFromTF(m.InterestPeriod),
-		Notes:              strFromTF(m.Notes),
+		Notes:              m.Notes.AsPointer(),
 		Latitude:           float64FromTF(m.Latitude),
 		Longitude:          float64FromTF(m.Longitude),
 		ZoomLevel:          intFromTF(m.ZoomLevel),
@@ -322,11 +337,16 @@ func accountToState(out firefly.Item[firefly.Account], m *accountModel) {
 	// Firefly returns the user's default currency on revenue/expense
 	// accounts regardless of what was sent (they inherit per-txn
 	// currency). Trusting the server here creates permanent drift when
-	// the default differs from the tf-declared value. Skip the read
-	// for these types so state matches whatever the plan supplied
-	// (typically null or the module's var.default_currency).
+	// the default differs from the tf-declared value. So preserve the
+	// plan-supplied currency_code, but pin currency_id (and unset
+	// currency_code) to null when the plan didn't supply one — both
+	// are declared Computed and would otherwise stay Unknown after
+	// apply, which the framework rejects.
 	if t := m.Type.ValueString(); t == "revenue" || t == "expense" {
-		// intentionally do not overwrite m.CurrencyCode / m.CurrencyID
+		if m.CurrencyCode.IsUnknown() {
+			m.CurrencyCode = types.StringNull()
+		}
+		m.CurrencyID = types.StringNull()
 	} else {
 		m.CurrencyCode = strToTF(out.Attributes.CurrencyCode)
 		m.CurrencyID = strToTF(out.Attributes.CurrencyID)
@@ -343,7 +363,7 @@ func accountToState(out firefly.Item[firefly.Account], m *accountModel) {
 	m.LiabilityDirection = strToTF(out.Attributes.LiabilityDirection)
 	m.Interest = strToTF(out.Attributes.Interest)
 	m.InterestPeriod = strToTF(out.Attributes.InterestPeriod)
-	m.Notes = strToTF(out.Attributes.Notes)
+	m.Notes = fireflytypes.NewTrimmedStringPointerValue(out.Attributes.Notes)
 	m.Latitude = float64ToTF(out.Attributes.Latitude)
 	m.Longitude = float64ToTF(out.Attributes.Longitude)
 	m.ZoomLevel = intToTF(out.Attributes.ZoomLevel)
