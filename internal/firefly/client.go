@@ -36,9 +36,10 @@ const UserAgent = "terraform-provider-firefly-iii"
 //
 // The zero value is not usable; construct via NewClient.
 type Client struct {
-	baseURL    *url.URL // already includes the "/api" suffix
-	token      string
-	httpClient *http.Client
+	baseURL      *url.URL // already includes the "/api" suffix
+	token        string
+	httpClient   *http.Client
+	extraHeaders map[string]string
 }
 
 // Option configures a Client at construction time.
@@ -71,6 +72,33 @@ func WithInsecureSkipVerify() Option {
 // Defaults to 30s if unset.
 func WithTimeout(d time.Duration) Option {
 	return func(cl *Client) { cl.httpClient.Timeout = d }
+}
+
+// WithExtraHeaders adds headers that are set on every request. Used to
+// satisfy edge auth (X-API-Key at an Envoy Gateway, Cloudflare Access
+// service tokens, etc.) that layers on top of Firefly's own PAT. Keys
+// with special meaning to the client (Authorization, Accept,
+// Content-Type, User-Agent, X-Trace-Id) are silently ignored to avoid
+// breaking Firefly's own contract; a warning is not raised here because
+// the client has no diagnostic sink at this layer.
+func WithExtraHeaders(h map[string]string) Option {
+	return func(cl *Client) {
+		if len(h) == 0 {
+			return
+		}
+		reserved := map[string]struct{}{
+			"authorization": {}, "accept": {}, "content-type": {},
+			"user-agent": {}, "x-trace-id": {},
+		}
+		out := make(map[string]string, len(h))
+		for k, v := range h {
+			if _, bad := reserved[strings.ToLower(k)]; bad {
+				continue
+			}
+			out[k] = v
+		}
+		cl.extraHeaders = out
+	}
 }
 
 // NewClient constructs a Client.
@@ -266,6 +294,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("X-Trace-Id", newTraceID())
+	for k, v := range c.extraHeaders {
+		req.Header.Set(k, v)
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

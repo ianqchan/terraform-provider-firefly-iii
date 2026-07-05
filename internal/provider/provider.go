@@ -45,10 +45,11 @@ func (p *fireflyProvider) Metadata(_ context.Context, _ provider.MetadataRequest
 
 // providerModel is the decoded form of the provider's HCL config block.
 type providerModel struct {
-	BaseURL              types.String `tfsdk:"base_url"`
-	Token                types.String `tfsdk:"token"`
-	InsecureSkipVerify   types.Bool   `tfsdk:"insecure_skip_verify"`
-	RequestTimeoutSec    types.Int64  `tfsdk:"request_timeout_seconds"`
+	BaseURL            types.String `tfsdk:"base_url"`
+	Token              types.String `tfsdk:"token"`
+	InsecureSkipVerify types.Bool   `tfsdk:"insecure_skip_verify"`
+	RequestTimeoutSec  types.Int64  `tfsdk:"request_timeout_seconds"`
+	ExtraHeaders       types.Map    `tfsdk:"extra_headers"`
 }
 
 func (p *fireflyProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
@@ -71,6 +72,12 @@ func (p *fireflyProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 			"request_timeout_seconds": schema.Int64Attribute{
 				Description: "Per-request HTTP timeout in seconds. Defaults to 30.",
 				Optional:    true,
+			},
+			"extra_headers": schema.MapAttribute{
+				Description: "Extra HTTP headers to set on every request. Intended for edge auth that layers on top of the Firefly PAT (e.g. X-API-Key at an Envoy Gateway apiKeyAuth SecurityPolicy, cf-access-client-id / cf-access-client-secret for Cloudflare Access service tokens). Reserved headers set by the client (Authorization, Accept, Content-Type, User-Agent, X-Trace-Id) are silently ignored.",
+				Optional:    true,
+				Sensitive:   true,
+				ElementType: types.StringType,
 			},
 		},
 	}
@@ -118,6 +125,16 @@ func (p *fireflyProvider) Configure(ctx context.Context, req provider.ConfigureR
 	}
 	if !cfg.RequestTimeoutSec.IsNull() && cfg.RequestTimeoutSec.ValueInt64() > 0 {
 		opts = append(opts, firefly.WithTimeout(time.Duration(cfg.RequestTimeoutSec.ValueInt64())*time.Second))
+	}
+	if !cfg.ExtraHeaders.IsNull() && !cfg.ExtraHeaders.IsUnknown() {
+		raw := make(map[string]string, len(cfg.ExtraHeaders.Elements()))
+		resp.Diagnostics.Append(cfg.ExtraHeaders.ElementsAs(ctx, &raw, false)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if len(raw) > 0 {
+			opts = append(opts, firefly.WithExtraHeaders(raw))
+		}
 	}
 
 	client, err := firefly.NewClient(baseURL, token, opts...)
