@@ -28,10 +28,16 @@ builds:
       - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }}
     goos:
       - darwin
+      - linux
       - windows
     goarch:
       - amd64
       - arm64
+    ignore:
+      # Linux arm64 dropped: no consumer today. Add back if we ever
+      # run terraform from an arm64 linux CI runner.
+      - goos: linux
+        goarch: arm64
 
 archives:
   - id: terraform-provider-firefly-iii
