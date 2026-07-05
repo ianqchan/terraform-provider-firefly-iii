@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
 )
 
 var _ resource.Resource = &categoryResource{}
@@ -53,6 +54,9 @@ func (r *categoryResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"notes": schema.StringAttribute{
 				Description: "Free-form notes attached to the category.",
 				Optional:    true,
+				PlanModifiers: []planmodifier.String{
+					planmodifiers.TrimTrailingWhitespaceString(),
+				},
 			},
 			"created_at": schema.StringAttribute{
 				Description: "ISO 8601 creation timestamp.",

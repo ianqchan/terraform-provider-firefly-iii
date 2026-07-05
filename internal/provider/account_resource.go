@@ -114,7 +114,7 @@ func (r *accountResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"interest":            schema.StringAttribute{Optional: true, Description: "Liability interest rate as a string (e.g. \"5.5\")."},
 			"interest_period":     schema.StringAttribute{Optional: true, Description: "How often interest is applied. One of: daily, weekly, monthly, quarterly, half-year, yearly.", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidInterestPeriods...)}},
 
-			"notes":      schema.StringAttribute{Optional: true},
+			"notes":      schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
 			"latitude":   schema.Float64Attribute{Optional: true},
 			"longitude":  schema.Float64Attribute{Optional: true},
 			"zoom_level": schema.Int64Attribute{Optional: true},
@@ -264,6 +264,16 @@ func (r *accountResource) ImportState(ctx context.Context, req resource.ImportSt
 // accountToAPI builds the wire-format Account. onCreate distinguishes
 // create (type is required) from update (type is stripped server-side).
 func accountToAPI(m accountModel, onCreate bool) firefly.Account {
+	// Firefly ignores currency_code on revenue/expense accounts (they
+	// inherit per-transaction currency and the API returns the user's
+	// default when read). Sending MYR on a revenue account then reading
+	// back EUR produces "provider produced inconsistent result after
+	// apply"; drop the field on the wire for those types so the plan
+	// matches what the server stores.
+	currency := m.CurrencyCode
+	if t := m.Type.ValueString(); t == "revenue" || t == "expense" {
+		currency = types.StringNull()
+	}
 	out := firefly.Account{
 		Name:               m.Name.ValueString(),
 		Active:             boolFromTF(m.Active),
@@ -275,7 +285,7 @@ func accountToAPI(m accountModel, onCreate bool) firefly.Account {
 		OpeningBalance:     strFromTF(m.OpeningBalance),
 		OpeningBalanceAt:   strFromTF(m.OpeningBalanceDate),
 		VirtualBalance:     strFromTF(m.VirtualBalance),
-		CurrencyCode:       normaliseCurrencyCode(strFromTF(m.CurrencyCode)),
+		CurrencyCode:       normaliseCurrencyCode(strFromTF(currency)),
 		AccountRole:        strFromTF(m.AccountRole),
 		CreditCardType:     strFromTF(m.CreditCardType),
 		MonthlyPaymentDate: strFromTF(m.MonthlyPaymentDate),
@@ -309,11 +319,26 @@ func accountToState(out firefly.Item[firefly.Account], m *accountModel) {
 	m.OpeningBalance = strToTF(out.Attributes.OpeningBalance)
 	m.OpeningBalanceDate = strToTF(out.Attributes.OpeningBalanceAt)
 	m.VirtualBalance = strToTF(out.Attributes.VirtualBalance)
-	m.CurrencyCode = strToTF(out.Attributes.CurrencyCode)
-	m.CurrencyID = strToTF(out.Attributes.CurrencyID)
+	// Firefly returns the user's default currency on revenue/expense
+	// accounts regardless of what was sent (they inherit per-txn
+	// currency). Trusting the server here creates permanent drift when
+	// the default differs from the tf-declared value. Skip the read
+	// for these types so state matches whatever the plan supplied
+	// (typically null or the module's var.default_currency).
+	if t := m.Type.ValueString(); t == "revenue" || t == "expense" {
+		// intentionally do not overwrite m.CurrencyCode / m.CurrencyID
+	} else {
+		m.CurrencyCode = strToTF(out.Attributes.CurrencyCode)
+		m.CurrencyID = strToTF(out.Attributes.CurrencyID)
+	}
 	m.AccountRole = strToTF(out.Attributes.AccountRole)
-	m.CreditCardType = strToTF(out.Attributes.CreditCardType)
-	m.MonthlyPaymentDate = strToTF(out.Attributes.MonthlyPaymentDate)
+	// Firefly's Create response for ccAsset accounts omits
+	// credit_card_type and monthly_payment_date even when they were
+	// sent; a subsequent Read returns them. Preserve any plan-supplied
+	// value if the server responded empty so terraform doesn't flag
+	// "provider produced inconsistent result after apply".
+	m.CreditCardType = preserveIfServerEmpty(m.CreditCardType, out.Attributes.CreditCardType)
+	m.MonthlyPaymentDate = preserveIfServerEmpty(m.MonthlyPaymentDate, out.Attributes.MonthlyPaymentDate)
 	m.LiabilityType = strToTF(out.Attributes.LiabilityType)
 	m.LiabilityDirection = strToTF(out.Attributes.LiabilityDirection)
 	m.Interest = strToTF(out.Attributes.Interest)
@@ -330,6 +355,16 @@ func accountToState(out firefly.Item[firefly.Account], m *accountModel) {
 	if m.SafeDelete.IsNull() || m.SafeDelete.IsUnknown() {
 		m.SafeDelete = types.BoolValue(true)
 	}
+}
+
+// preserveIfServerEmpty returns the server value when non-nil AND
+// non-empty; otherwise keeps the caller-supplied model value. Used for
+// fields Firefly's Create response drops but Read returns.
+func preserveIfServerEmpty(current types.String, serverValue *string) types.String {
+	if serverValue != nil && *serverValue != "" {
+		return types.StringValue(*serverValue)
+	}
+	return current
 }
 
 func normaliseIBAN(p *string) *string {

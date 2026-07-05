@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
 )
 
 var _ resource.Resource = &ruleResource{}
@@ -72,7 +73,7 @@ func (r *ruleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 		Attributes: map[string]schema.Attribute{
 			"id":          schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"title":       schema.StringAttribute{Required: true},
-			"description": schema.StringAttribute{Optional: true},
+			"description": schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
 
 			"rule_group_id":    schema.StringAttribute{Optional: true, Computed: true, Description: "Numeric ID of the parent rule group. Exactly one of rule_group_id or rule_group_title is required on create."},
 			"rule_group_title": schema.StringAttribute{Optional: true, Description: "Title of the parent rule group; resolved server-side. Use rule_group_id once known."},

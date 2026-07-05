@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
 )
 
 var _ resource.Resource = &tagResource{}
@@ -59,6 +60,9 @@ func (r *tagResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"description": schema.StringAttribute{
 				Description: "Free-form description.",
 				Optional:    true,
+				PlanModifiers: []planmodifier.String{
+					planmodifiers.TrimTrailingWhitespaceString(),
+				},
 			},
 			"latitude":   schema.Float64Attribute{Description: "Latitude for map placement.", Optional: true},
 			"longitude":  schema.Float64Attribute{Description: "Longitude for map placement.", Optional: true},

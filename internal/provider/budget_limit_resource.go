@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
 )
 
 var _ resource.Resource = &budgetLimitResource{}
@@ -61,7 +62,7 @@ func (r *budgetLimitResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"amount":        schema.StringAttribute{Required: true, Description: "Limit amount as a string (e.g. \"500.00\")."},
 			"currency_code": schema.StringAttribute{Optional: true, Description: "Currency code; defaults to the user's primary currency."},
 			"currency_id":   schema.StringAttribute{Computed: true},
-			"notes":         schema.StringAttribute{Optional: true},
+			"notes":         schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
 			"period":        schema.StringAttribute{Computed: true, Description: "Auto-budget period that produced this limit, if any."},
 			"fire_webhooks": schema.BoolAttribute{Optional: true},
 			"created_at":    schema.StringAttribute{Computed: true},

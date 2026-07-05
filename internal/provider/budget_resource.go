@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
 )
 
 var _ resource.Resource = &budgetResource{}
@@ -61,7 +62,7 @@ func (r *budgetResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Computed:    true,
 				Description: "Display order. Server may reassign.",
 			},
-			"notes":         schema.StringAttribute{Optional: true},
+			"notes":         schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
 			"fire_webhooks": schema.BoolAttribute{Optional: true, Description: "Whether to fire webhooks on changes. Defaults true server-side."},
 
 			"auto_budget_type": schema.StringAttribute{

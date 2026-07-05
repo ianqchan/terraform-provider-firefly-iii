@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ian-cq/terraform-provider-firefly-iii/internal/firefly"
+	"github.com/ian-cq/terraform-provider-firefly-iii/internal/provider/planmodifiers"
 )
 
 var _ resource.Resource = &ruleGroupResource{}
@@ -41,7 +42,7 @@ func (r *ruleGroupResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 		Attributes: map[string]schema.Attribute{
 			"id":          schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"title":       schema.StringAttribute{Required: true, Description: "Rule group title. Must be unique within a user."},
-			"description": schema.StringAttribute{Optional: true},
+			"description": schema.StringAttribute{Optional: true, PlanModifiers: []planmodifier.String{planmodifiers.TrimTrailingWhitespaceString()}},
 			"order":       schema.Int64Attribute{Optional: true, Computed: true},
 			"active":      schema.BoolAttribute{Optional: true, Computed: true, Description: "Defaults to true."},
 			"created_at":  schema.StringAttribute{Computed: true},
