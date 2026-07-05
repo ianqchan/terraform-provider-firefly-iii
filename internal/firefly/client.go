@@ -274,11 +274,23 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 	return resp, nil
 }
 
-// newTraceID returns a 16-byte hex string used as the X-Trace-Id header.
-// Not a real UUID (Firefly accepts anything string-shaped), but unique
-// enough for log correlation.
+// newTraceID returns a UUIDv4 string used as the X-Trace-Id header.
+//
+// Firefly III validates this header strictly (as of 6.6.3 the API
+// middleware rejects anything that isn't a canonical
+// 8-4-4-4-12 hex UUID with a 400 "Bad X-Trace-Id header"), so a
+// plain 32-hex string is not accepted. RFC 4122 §4.4 variant/version
+// bits are set so the value parses as a v4 UUID for downstream tools.
 func newTraceID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
+	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // variant RFC 4122
+	return fmt.Sprintf("%s-%s-%s-%s-%s",
+		hex.EncodeToString(b[0:4]),
+		hex.EncodeToString(b[4:6]),
+		hex.EncodeToString(b[6:8]),
+		hex.EncodeToString(b[8:10]),
+		hex.EncodeToString(b[10:16]),
+	)
 }
