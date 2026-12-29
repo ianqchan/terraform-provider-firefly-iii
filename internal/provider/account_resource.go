@@ -43,16 +43,16 @@ type accountModel struct {
 	BIC             types.String `tfsdk:"bic"`
 	AccountNumber   types.String `tfsdk:"account_number"`
 
-	OpeningBalance     types.String `tfsdk:"opening_balance"`
-	OpeningBalanceDate types.String `tfsdk:"opening_balance_date"`
-	VirtualBalance     types.String `tfsdk:"virtual_balance"`
+	OpeningBalance     types.String                     `tfsdk:"opening_balance"`
+	OpeningBalanceDate fireflytypes.DateOnlyStringValue `tfsdk:"opening_balance_date"`
+	VirtualBalance     types.String                     `tfsdk:"virtual_balance"`
 
 	CurrencyCode types.String `tfsdk:"currency_code"`
 	CurrencyID   types.String `tfsdk:"currency_id"`
 
-	AccountRole        types.String `tfsdk:"account_role"`
-	CreditCardType     types.String `tfsdk:"credit_card_type"`
-	MonthlyPaymentDate types.String `tfsdk:"monthly_payment_date"`
+	AccountRole        types.String                     `tfsdk:"account_role"`
+	CreditCardType     types.String                     `tfsdk:"credit_card_type"`
+	MonthlyPaymentDate fireflytypes.DateOnlyStringValue `tfsdk:"monthly_payment_date"`
 
 	LiabilityType      types.String `tfsdk:"liability_type"`
 	LiabilityDirection types.String `tfsdk:"liability_direction"`
@@ -100,7 +100,7 @@ func (r *accountResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"account_number": schema.StringAttribute{Optional: true, Description: "Account number / IBAN alternative."},
 
 			"opening_balance":      schema.StringAttribute{Optional: true, Computed: true, Description: "Opening balance, as a string with 2 decimal places (e.g. \"1000.00\")."},
-			"opening_balance_date": schema.StringAttribute{Optional: true, Computed: true, Description: "Date of the opening balance, YYYY-MM-DD."},
+			"opening_balance_date": schema.StringAttribute{Optional: true, Computed: true, CustomType: fireflytypes.DateOnlyStringType{}, Description: "Date of the opening balance, YYYY-MM-DD. Firefly stores this as a timestamp; the custom string type absorbs the round-trip, so a timestamp in HCL is also accepted."},
 			"virtual_balance":      schema.StringAttribute{Optional: true, Computed: true, Description: "Virtual balance adjustment."},
 
 			"currency_code": schema.StringAttribute{Optional: true, Computed: true, Description: "ISO 4217 currency code (e.g. \"USD\"). Defaults to the user's primary currency. Mutually exclusive with currency_id; supply either.", PlanModifiers: []planmodifier.String{planmodifiers.UppercaseString()}},
@@ -108,7 +108,7 @@ func (r *accountResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 
 			"account_role":         schema.StringAttribute{Optional: true, Computed: true, Description: "Role of an asset account. Required when type=asset. One of: defaultAsset, sharedAsset, savingAsset, ccAsset, cashWalletAsset.", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidAccountRoles...)}},
 			"credit_card_type":     schema.StringAttribute{Optional: true, Description: "Credit card billing model. Required when account_role=ccAsset. Only legal value is \"monthlyFull\".", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidCreditCardTypes...)}},
-			"monthly_payment_date": schema.StringAttribute{Optional: true, Description: "Date credit-card debt is paid each month, YYYY-MM-DD."},
+			"monthly_payment_date": schema.StringAttribute{Optional: true, CustomType: fireflytypes.DateOnlyStringType{}, Description: "Date credit-card debt is paid each month, YYYY-MM-DD. Firefly stores this as a timestamp; the custom string type absorbs the round-trip, so a timestamp in HCL is also accepted."},
 
 			"liability_type":      schema.StringAttribute{Optional: true, Description: "Required when type=liability. One of: loan, debt, mortgage.", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidLiabilityTypes...)}},
 			"liability_direction": schema.StringAttribute{Optional: true, Description: "Required when type=liability. One of: credit, debit.", Validators: []validator.String{stringvalidator.OneOf(firefly.ValidLiabilityDirections...)}},
@@ -297,13 +297,13 @@ func accountToAPI(m accountModel, onCreate bool) firefly.Account {
 		BIC:                strFromTF(m.BIC),
 		AccountNumber:      strFromTF(m.AccountNumber),
 		OpeningBalance:     strFromTF(m.OpeningBalance),
-		OpeningBalanceAt:   strFromTF(m.OpeningBalanceDate),
+		OpeningBalanceAt:   m.OpeningBalanceDate.AsPointer(),
 		VirtualBalance:     strFromTF(m.VirtualBalance),
 		CurrencyCode:       normaliseCurrencyCode(strFromTF(currencyCode)),
 		CurrencyID:         strFromTF(currencyID),
 		AccountRole:        strFromTF(m.AccountRole),
 		CreditCardType:     strFromTF(m.CreditCardType),
-		MonthlyPaymentDate: strFromTF(m.MonthlyPaymentDate),
+		MonthlyPaymentDate: m.MonthlyPaymentDate.AsPointer(),
 		LiabilityType:      strFromTF(m.LiabilityType),
 		LiabilityDirection: strFromTF(m.LiabilityDirection),
 		Interest:           strFromTF(m.Interest),
@@ -332,7 +332,9 @@ func accountToState(out firefly.Item[firefly.Account], m *accountModel) {
 	m.BIC = strToTF(out.Attributes.BIC)
 	m.AccountNumber = strToTF(out.Attributes.AccountNumber)
 	m.OpeningBalance = strToTF(out.Attributes.OpeningBalance)
-	m.OpeningBalanceDate = strToTF(out.Attributes.OpeningBalanceAt)
+	// Optional+Computed with a non-null config still requires state == plan
+	// after apply, so an omitted response must not null out the plan value.
+	m.OpeningBalanceDate = preserveDateIfServerEmpty(m.OpeningBalanceDate, out.Attributes.OpeningBalanceAt)
 	m.VirtualBalance = strToTF(out.Attributes.VirtualBalance)
 	// Firefly returns the user's default currency on revenue/expense
 	// accounts regardless of what was sent (they inherit per-txn
@@ -356,9 +358,12 @@ func accountToState(out firefly.Item[firefly.Account], m *accountModel) {
 	// credit_card_type and monthly_payment_date even when they were
 	// sent; a subsequent Read returns them. Preserve any plan-supplied
 	// value if the server responded empty so terraform doesn't flag
-	// "provider produced inconsistent result after apply".
+	// "provider produced inconsistent result after apply". When the
+	// server does answer, monthly_payment_date comes back as a
+	// `format: date-time` timestamp, which DateOnlyString normalises to
+	// the configured day.
 	m.CreditCardType = preserveIfServerEmpty(m.CreditCardType, out.Attributes.CreditCardType)
-	m.MonthlyPaymentDate = preserveIfServerEmpty(m.MonthlyPaymentDate, out.Attributes.MonthlyPaymentDate)
+	m.MonthlyPaymentDate = preserveDateIfServerEmpty(m.MonthlyPaymentDate, out.Attributes.MonthlyPaymentDate)
 	m.LiabilityType = strToTF(out.Attributes.LiabilityType)
 	m.LiabilityDirection = strToTF(out.Attributes.LiabilityDirection)
 	m.Interest = strToTF(out.Attributes.Interest)
@@ -383,6 +388,16 @@ func accountToState(out firefly.Item[firefly.Account], m *accountModel) {
 func preserveIfServerEmpty(current types.String, serverValue *string) types.String {
 	if serverValue != nil && *serverValue != "" {
 		return types.StringValue(*serverValue)
+	}
+	return current
+}
+
+// preserveDateIfServerEmpty is preserveIfServerEmpty for the
+// DateOnlyStringValue model fields: the server value wins when present,
+// normalised to YYYY-MM-DD, otherwise the plan value is kept.
+func preserveDateIfServerEmpty(current fireflytypes.DateOnlyStringValue, serverValue *string) fireflytypes.DateOnlyStringValue {
+	if serverValue != nil && *serverValue != "" {
+		return fireflytypes.NewDateOnlyStringValue(*serverValue)
 	}
 	return current
 }
