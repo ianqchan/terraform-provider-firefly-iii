@@ -25,18 +25,18 @@ func NewBudgetLimitResource() resource.Resource { return &budgetLimitResource{} 
 type budgetLimitResource struct{ client *firefly.Client }
 
 type budgetLimitModel struct {
-	ID           types.String                    `tfsdk:"id"`
-	BudgetID     types.String                    `tfsdk:"budget_id"`
-	Start        types.String                    `tfsdk:"start"`
-	End          types.String                    `tfsdk:"end"`
-	Amount       types.String                    `tfsdk:"amount"`
-	CurrencyCode types.String                    `tfsdk:"currency_code"`
-	CurrencyID   types.String                    `tfsdk:"currency_id"`
-	Notes        fireflytypes.TrimmedStringValue `tfsdk:"notes"`
-	Period       types.String                    `tfsdk:"period"`
-	FireWebhooks types.Bool                      `tfsdk:"fire_webhooks"`
-	CreatedAt    types.String                    `tfsdk:"created_at"`
-	UpdatedAt    types.String                    `tfsdk:"updated_at"`
+	ID           types.String                     `tfsdk:"id"`
+	BudgetID     types.String                     `tfsdk:"budget_id"`
+	Start        fireflytypes.DateOnlyStringValue `tfsdk:"start"`
+	End          fireflytypes.DateOnlyStringValue `tfsdk:"end"`
+	Amount       types.String                     `tfsdk:"amount"`
+	CurrencyCode types.String                     `tfsdk:"currency_code"`
+	CurrencyID   types.String                     `tfsdk:"currency_id"`
+	Notes        fireflytypes.TrimmedStringValue  `tfsdk:"notes"`
+	Period       types.String                     `tfsdk:"period"`
+	FireWebhooks types.Bool                       `tfsdk:"fire_webhooks"`
+	CreatedAt    types.String                     `tfsdk:"created_at"`
+	UpdatedAt    types.String                     `tfsdk:"updated_at"`
 }
 
 func (r *budgetLimitResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -57,8 +57,8 @@ func (r *budgetLimitResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Description:   "ID of the parent budget.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
-			"start":         schema.StringAttribute{Required: true, Description: "Start date, YYYY-MM-DD."},
-			"end":           schema.StringAttribute{Required: true, Description: "End date, YYYY-MM-DD."},
+			"start":         schema.StringAttribute{Required: true, CustomType: fireflytypes.DateOnlyStringType{}, Description: "Start date, YYYY-MM-DD. Firefly stores this as a timestamp; the custom string type absorbs the round-trip, so a timestamp in HCL is also accepted."},
+			"end":           schema.StringAttribute{Required: true, CustomType: fireflytypes.DateOnlyStringType{}, Description: "End date, YYYY-MM-DD. Firefly stores this as a timestamp; the custom string type absorbs the round-trip, so a timestamp in HCL is also accepted."},
 			"amount":        schema.StringAttribute{Required: true, Description: "Limit amount as a string (e.g. \"500.00\")."},
 			"currency_code": schema.StringAttribute{Optional: true, Description: "Currency code; defaults to the user's primary currency."},
 			"currency_id":   schema.StringAttribute{Computed: true},
@@ -154,8 +154,8 @@ func (r *budgetLimitResource) ImportState(ctx context.Context, req resource.Impo
 
 func budgetLimitToAPI(m budgetLimitModel) firefly.BudgetLimit {
 	return firefly.BudgetLimit{
-		Start:        m.Start.ValueString(),
-		End:          m.End.ValueString(),
+		Start:        fireflytypes.DateOnly(m.Start.ValueString()),
+		End:          fireflytypes.DateOnly(m.End.ValueString()),
 		Amount:       m.Amount.ValueString(),
 		CurrencyCode: strFromTF(m.CurrencyCode),
 		Notes:        m.Notes.AsPointer(),
@@ -166,8 +166,8 @@ func budgetLimitToAPI(m budgetLimitModel) firefly.BudgetLimit {
 func budgetLimitToState(out firefly.Item[firefly.BudgetLimit], budgetID string, m *budgetLimitModel) {
 	m.ID = types.StringValue(out.ID)
 	m.BudgetID = types.StringValue(budgetID)
-	m.Start = types.StringValue(out.Attributes.Start)
-	m.End = types.StringValue(out.Attributes.End)
+	m.Start = fireflytypes.NewDateOnlyStringValue(out.Attributes.Start)
+	m.End = fireflytypes.NewDateOnlyStringValue(out.Attributes.End)
 	m.Amount = types.StringValue(out.Attributes.Amount)
 	m.CurrencyCode = strToTF(out.Attributes.CurrencyCode)
 	m.CurrencyID = strToTF(out.Attributes.CurrencyID)
